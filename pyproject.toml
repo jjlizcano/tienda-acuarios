@@ -1,7 +1,7 @@
 [project]
 name = "tienda-acuarios"
 version = "0.1.0"
-description = "Add your description here"
+description = "MVP de tienda de acuariofilia: FastAPI + SQLite con catálogo, carrito y pedidos por WhatsApp"
 readme = "README.md"
 authors = [
     { name = "Julian Javier Lizcano Villarreal", email = "jjlizcano6@gmail.com" }
@@ -14,9 +14,16 @@ dependencies = [
     "uvicorn[standard]>=0.54.0",
 ]
 
-[project.scripts]
-tienda-acuarios = "tienda_acuarios:main"
+[tool.uv]
+# La app corre desde app/ con uvicorn; no se empaqueta ni instala.
+package = false
 
-[build-system]
-requires = ["uv_build>=0.12.9,<0.13.0"]
-build-backend = "uv_build"
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+    "pytest>=9.2.0",
+]
