@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="es" class="h-full">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Administración · Arrecife</title>
+  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+</head>
+<body class="min-h-full bg-slate-950 text-slate-200 antialiased">
+  <header class="border-b border-slate-800 bg-slate-900/60">
+    <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6">
+      <div class="flex items-center gap-2">
+        <span class="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-cyan-400 to-teal-600">🐠</span>
+        <h1 class="text-lg font-semibold text-white">Administración de productos</h1>
+      </div>
+      <div class="flex items-center gap-3">
+        <label class="flex items-center gap-2 text-sm text-slate-400">
+          Token
+          <input id="token" type="password" placeholder="ADMIN_TOKEN (opcional)" autocomplete="off"
+            class="w-44 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm focus:border-cyan-500 focus:outline-none">
+        </label>
+        <a href="/" class="text-sm text-cyan-400 hover:text-cyan-300">← Ver tienda</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="mx-auto max-w-6xl space-y-8 px-4 py-8 sm:px-6">
+    <!-- Inventario -->
+    <section>
+      <h2 class="mb-3 text-base font-semibold text-white">Inventario</h2>
+      <div class="overflow-x-auto rounded-xl border border-slate-800">
+        <table class="w-full min-w-[640px] text-left text-sm">
+          <thead class="bg-slate-900 text-xs uppercase tracking-wide text-slate-400">
+            <tr>
+              <th class="px-4 py-3 font-medium">Producto</th>
+              <th class="px-4 py-3 font-medium">Categoría</th>
+              <th class="px-4 py-3 font-medium">Precio (COP)</th>
+              <th class="px-4 py-3 font-medium">Stock</th>
+              <th class="px-4 py-3"><span class="sr-only">Acciones</span></th>
+            </tr>
+          </thead>
+          <tbody id="tabla" class="divide-y divide-slate-800"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Nuevo producto -->
+    <section class="rounded-xl border border-slate-800 bg-slate-900/50 p-5">
+      <h2 class="mb-4 text-base font-semibold text-white">Agregar producto</h2>
+      <form id="form-nuevo" class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <label class="block">
+          <span class="mb-1 block text-xs font-medium text-slate-400">Nombre</span>
+          <input name="nombre" required minlength="2" maxlength="120" class="campo">
+        </label>
+        <label class="block">
+          <span class="mb-1 block text-xs font-medium text-slate-400">Categoría</span>
+          <select name="categoria" id="select-categoria" required class="campo"></select>
+        </label>
+        <label class="block sm:col-span-2">
+          <span class="mb-1 block text-xs font-medium text-slate-400">Descripción corta</span>
+          <input name="descripcion" required maxlength="300" class="campo">
+        </label>
+        <label class="block">
+          <span class="mb-1 block text-xs font-medium text-slate-400">Precio (COP)</span>
+          <input name="precio" type="number" required min="1" step="1" class="campo">
+        </label>
+        <label class="block">
+          <span class="mb-1 block text-xs font-medium text-slate-400">Stock</span>
+          <input name="stock" type="number" required min="0" step="1" value="0" class="campo">
+        </label>
+        <label class="block sm:col-span-2">
+          <span class="mb-1 block text-xs font-medium text-slate-400">URL de imagen (opcional: si se deja vacía se genera un placeholder)</span>
+          <input name="imagen_url" type="url" maxlength="500" class="campo">
+        </label>
+        <div class="sm:col-span-2">
+          <button type="submit" class="rounded-lg bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-cyan-400">Crear producto</button>
+        </div>
+      </form>
+    </section>
+  </main>
+
+  <div id="toast" role="status" aria-live="polite"
+    class="pointer-events-none fixed top-20 left-1/2 z-50 -translate-x-1/2 translate-y-4 rounded-xl border border-cyan-800/60 bg-slate-900 px-4 py-3 text-sm text-slate-100 opacity-0 shadow-xl transition duration-300"></div>
+
+  <style type="text/tailwindcss">
+    .campo {
+      @apply w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-500 focus:outline-none focus:ring-2 focus:ring-cyan-500/30;
+    }
+  </style>
+  <script src="/static/js/comun.js"></script>
+  <script src="/static/js/admin.js"></script>
+</body>
+</html>
