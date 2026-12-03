@@ -60,6 +60,27 @@ class ProductoActualizar(BaseModel):
     activo: bool | None = None  # True reactiva un producto eliminado (RF-10)
 
 
+class ConfiguracionOut(BaseModel):
+    whatsapp_numero: str  # solo dígitos; vacío si no está configurado
+
+
+class ConfiguracionActualizar(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    whatsapp_numero: str = Field(max_length=30)
+
+    @field_validator("whatsapp_numero")
+    @classmethod
+    def _whatsapp(cls, v: str) -> str:
+        """Acepta "+57 300 000-0000" y lo guarda como "573000000000" (formato de wa.me)."""
+        if not re.fullmatch(r"[\d\s+-]+", v):
+            raise ValueError("Número de WhatsApp inválido: usa solo dígitos, espacios, + o guiones")
+        digitos = re.sub(r"\D", "", v)
+        if not 7 <= len(digitos) <= 15:
+            raise ValueError("Número de WhatsApp inválido: usa entre 7 y 15 dígitos")
+        return digitos
+
+
 class ItemPedidoIn(BaseModel):
     producto_id: int
     cantidad: int = Field(ge=1, le=99)
