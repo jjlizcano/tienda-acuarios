@@ -100,7 +100,9 @@ def test_interfaz_de_detalle_en_la_tienda(client):
     assert "agregarAlCarrito(productoEnDetalle)" in js  # mismo carrito y control de stock
     assert "history.pushState" in js and '"popstate"' in js
     assert "navigator.share" in js and "navigator.clipboard.writeText" in js
-    assert "https://wa.me/?text=" in js
+    # Desde RF-14 el enlace abre el chat de la tienda (ver tests/test_configuracion.py).
+    assert "https://wa.me/${estado.whatsapp}?text=" in js
+    assert "Preguntar por WhatsApp" in js and "Enviar por WhatsApp" not in js
 
 
 # CA7

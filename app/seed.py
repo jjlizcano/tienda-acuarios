@@ -3,7 +3,7 @@ from urllib.parse import quote_plus
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .models import Categoria, Producto
+from .models import Categoria, Configuracion, Producto
 
 
 def imagen_placeholder(nombre: str) -> str:
@@ -89,3 +89,16 @@ def sembrar_productos(db: Session) -> None:
         if datos["categoria"] in ids
     )
     db.commit()
+
+
+CLAVE_WHATSAPP = "whatsapp_numero"
+
+
+def sembrar_configuracion(db: Session, whatsapp_inicial: str) -> None:
+    """Crea los ajustes que falten (RF-14); nunca pisa los guardados desde /admin.
+
+    El número de WhatsApp parte de `WHATSAPP_NUMBER` (vacío si no está definida).
+    """
+    if db.get(Configuracion, CLAVE_WHATSAPP) is None:
+        db.add(Configuracion(clave=CLAVE_WHATSAPP, valor=whatsapp_inicial))
+        db.commit()

@@ -4,9 +4,9 @@ Estado: `[x]` implementado y verificado · `[ ]` pendiente o en curso · `~~tach
 
 Reglas (ver `AGENTS.md`, sección "Requerimientos"): todo requerimiento nuevo se registra aquí como `[ ]` con criterios de aceptación (CA) verificables **antes** de escribir código; se marca `[x]` solo cuando todos sus criterios tienen test o verificación y la suite está en verde, en el mismo PR. Los IDs no se reutilizan.
 
-Tests: `tests/test_api.py`, `tests/test_inventario.py` (fija el comportamiento existente al hacer el inventario), `tests/test_eliminar_producto.py`, `tests/test_categorias.py`, `tests/test_fotos.py`, `tests/test_detalle.py` y `tests/test_migraciones.py`.
+Tests: `tests/test_api.py`, `tests/test_inventario.py` (fija el comportamiento existente al hacer el inventario), `tests/test_eliminar_producto.py`, `tests/test_categorias.py`, `tests/test_fotos.py`, `tests/test_detalle.py`, `tests/test_configuracion.py` y `tests/test_migraciones.py`.
 
-Verificación en navegador: los criterios de interfaz se recorrieron en el navegador de Orca con la app en una BD temporal y `ADMIN_TOKEN` definido. El detalle está en el PR de RF-11 (`feat/categorias`), que cubre RF-9, RF-10 CA7 y RF-11 CA10, y en el de RF-12/RF-13 (`feat/fotos-y-detalle`).
+Verificación en navegador: los criterios de interfaz se recorrieron en el navegador de Orca con la app en una BD temporal y `ADMIN_TOKEN` definido. El detalle está en el PR de RF-11 (`feat/categorias`), que cubre RF-9, RF-10 CA7 y RF-11 CA10, en el de RF-12/RF-13 (`feat/fotos-y-detalle`) y en el de RF-14 (`feat/config-whatsapp`).
 
 ## Implementados
 
@@ -42,7 +42,7 @@ Verificación en navegador: los criterios de interfaz se recorrieron en el naveg
   - CA6: teléfono con caracteres no válidos o fuera de 7–15 dígitos, lista de ítems vacía o cantidad < 1 → 422. *(`test_pedido_invalido_da_422`)*
 
 - [x] **RF-7 · Mensaje de pedido por WhatsApp**
-  - CA1: la respuesta del pedido incluye `whatsapp_url` hacia `wa.me/<WHATSAPP_NUMBER>` con el número de pedido. *(`test_crear_pedido_valido_descuenta_stock`)*
+  - CA1: la respuesta del pedido incluye `whatsapp_url` hacia `wa.me/<numero>` ~~`wa.me/<WHATSAPP_NUMBER>`~~ (el número configurado, RF-14) con el número de pedido. *(`test_crear_pedido_valido_descuenta_stock`)*
   - CA2: el mensaje incluye cliente, cada línea con cantidad y subtotal, y el total en formato COP (`$150.000`). *(`test_mensaje_whatsapp_incluye_cliente_lineas_y_total`)*
 
 - [x] **RF-8 · Catálogo inicial y páginas**
@@ -99,8 +99,19 @@ Verificación en navegador: los criterios de interfaz se recorrieron en el naveg
   - CA3: `GET /producto/{id}` de un producto inexistente o inactivo → 404 con una página que enlaza a la tienda. *(`test_pagina_de_producto_inexistente_o_inactivo_da_404_con_enlace_a_la_tienda`; en el navegador: tras eliminar el producto, su enlace muestra "Este producto ya no está disponible")*
   - CA4: al abrir `/producto/{id}`, la tienda muestra el detalle (foto grande, nombre, categoría, descripción, precio, stock o "Agotado") con "Agregar", que respeta el stock igual que en RF-9 CA2. El carrito es el mismo de la tienda. *(`test_interfaz_de_detalle_en_la_tienda`; en el navegador: con stock 3, el cuarto "Agregar" avisa "Solo hay 3 unidades…", y al abrir el enlace directo en 390 px el carrito conserva sus 3 unidades)*
   - CA5: al pulsar una tarjeta del catálogo se abre el detalle y la URL cambia a `/producto/{id}` (`history.pushState`). "Atrás" o cerrar el detalle vuelve a `/` sin recargar. *(`test_interfaz_de_detalle_en_la_tienda`; en el navegador: tarjeta → `/producto/9`; "Atrás", "Adelante", Escape y la X abren o cierran el detalle sin recargar la página)*
-  - CA6: el botón "Compartir" usa `navigator.share` si el navegador lo tiene (celular) y, si no, copia la URL al portapapeles y muestra un toast. Además hay un enlace "Enviar por WhatsApp" (`wa.me/?text=<url>`). *(`test_interfaz_de_detalle_en_la_tienda`; en el navegador, sin `navigator.share`: toast "Enlace del producto copiado", y el enlace es `wa.me/?text=` con el nombre, el precio y la URL)*
+  - CA6: el botón "Compartir" usa `navigator.share` si el navegador lo tiene (celular) y, si no, copia la URL al portapapeles y muestra un toast. Además hay un enlace ~~"Enviar por WhatsApp" (`wa.me/?text=<url>`)~~ "Preguntar por WhatsApp" que abre el chat de la tienda: `https://wa.me/<numero>?text=<nombre, precio y url>` *(modificado por RF-14 CA7)*. *(`test_interfaz_de_detalle_en_la_tienda`; en el navegador, sin `navigator.share`: toast "Enlace del producto copiado", y el enlace era `wa.me/?text=` con el nombre, el precio y la URL; desde RF-14, ver su CA7)*
   - CA7: el texto que viene de la BD se escapa, tanto en las etiquetas OG del servidor como en el `innerHTML` del cliente. *(`test_texto_de_la_bd_se_escapa_en_la_pagina_y_en_el_cliente`)*
+
+- [x] **RF-14 · Número de WhatsApp de la tienda configurable desde /admin** — tabla clave-valor `configuracion` (clave `whatsapp_numero`) *(tests en `tests/test_configuracion.py`)*
+  - CA1: `GET /api/configuracion` (público) → 200 con `{"whatsapp_numero": "<dígitos>"}`. *(`test_configuracion_publica_parte_de_whatsapp_number`)*
+  - CA2: si la clave no existe, el arranque la crea con `WHATSAPP_NUMBER` (solo dígitos); si la variable no está definida, el valor queda vacío. *(`test_configuracion_publica_parte_de_whatsapp_number`, `test_sin_whatsapp_number_el_numero_queda_vacio`)*
+  - CA3: un nuevo arranque no pisa el valor guardado, aunque `WHATSAPP_NUMBER` haya cambiado. *(`test_reiniciar_no_pisa_el_numero_guardado`)*
+  - CA4: `PATCH /api/configuracion` (admin) con `{"whatsapp_numero": "+57 300 000 0000"}` → 200 y se guarda normalizado (`573000000000`: sin `+`, espacios ni guiones); vacío, con letras o fuera de 7–15 dígitos → 422 sin cambiar nada. *(`test_editar_numero_lo_normaliza`, `test_numero_invalido_da_422_sin_cambiar_nada`)*
+  - CA5: con `ADMIN_TOKEN` definido, `PATCH` sin token válido → 401; `GET` sigue público. *(`test_editar_configuracion_exige_token_si_esta_configurado`)*
+  - CA6: tras cambiarlo, el siguiente `POST /api/pedidos` devuelve `whatsapp_url` = `https://wa.me/<nuevo>?text=…` sin reiniciar. *(`test_pedido_usa_el_numero_recien_guardado`; en el navegador: tras guardar un número ficticio en `/admin`, finalizar el carrito abre WhatsApp con `phone=<ese número>`)*
+  - CA7: el enlace de WhatsApp del detalle de producto usa el número de `/api/configuracion`: `https://wa.me/<numero>?text=<nombre, precio y url>`; sin número configurado, cae a `https://wa.me/?text=…`. *(`test_interfaz_de_whatsapp_en_tienda_y_admin`, `test_interfaz_de_detalle_en_la_tienda`; en el navegador: "Preguntar por WhatsApp" en `/producto/1` apunta a `https://wa.me/<número guardado>?text=Hola, me interesa: …` con el nombre, el precio y la URL)*
+  - CA8: `/admin` tiene una sección "Configuración" que muestra el número actual y permite guardarlo; un error 422/401 se muestra en un toast. *(`test_interfaz_de_whatsapp_en_tienda_y_admin`; en el navegador: muestra el valor inicial de `WHATSAPP_NUMBER`; sin token → 401; "123" → toast "Número de WhatsApp inválido: usa entre 7 y 15 dígitos"; con letras lo frena el propio formulario; "+57 301 555-1234" se guarda como `573015551234`)*
+  - CA9: la migración `0004` crea `configuracion` (`clave` PK, `valor` texto) sin tocar los datos existentes. *(`test_migracion_0004_crea_configuracion_sin_tocar_datos`, `test_migraciones_coinciden_con_los_modelos`)*
 
 ## Pendientes
 

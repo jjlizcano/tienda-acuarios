@@ -275,4 +275,32 @@ $("form-categoria").addEventListener("submit", async (e) => {
   }
 });
 
+// ---------- Configuración (RF-14) ----------
+
+async function cargarConfiguracion() {
+  const { whatsapp_numero } = await api("/api/configuracion");
+  $("whatsapp-numero").value = whatsapp_numero;
+}
+
+$("form-configuracion").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const form = e.target;
+  if (!form.reportValidity()) return;
+  const boton = form.querySelector("button");
+  boton.disabled = true;
+  try {
+    const c = await adminApi("/api/configuracion", {
+      method: "PATCH",
+      body: JSON.stringify({ whatsapp_numero: form.whatsapp_numero.value }),
+    });
+    $("whatsapp-numero").value = c.whatsapp_numero; // normalizado por el servidor
+    mostrarToast(`WhatsApp de la tienda: ${c.whatsapp_numero}`);
+  } catch (err) {
+    mostrarToast(err.message, "error");
+  } finally {
+    boton.disabled = false;
+  }
+});
+
 cargarTodo().catch((err) => mostrarToast(err.message, "error"));
+cargarConfiguracion().catch((err) => mostrarToast(err.message, "error"));
