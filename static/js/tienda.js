@@ -17,6 +17,7 @@ const estado = {
   productos: [],
   // id -> { id, nombre, precio, stock, imagen_url, cantidad }
   carrito: cargarCarrito(),
+  whatsapp: "", // número de la tienda (RF-14), solo dígitos; vacío si no está configurado
 };
 
 const $ = (id) => document.getElementById(id);
@@ -265,11 +266,22 @@ function cerrarDetalle() {
   ocultarDetalle();
 }
 
+/** Enlace para preguntar a la tienda por el producto (RF-14 CA7); sin número, WhatsApp pide el contacto. */
+function urlWhatsappProducto(p) {
+  const mensaje = `Hola, me interesa: ${p.nombre} · ${cop(p.precio)}\n${urlProducto(p.id)}`;
+  return `https://wa.me/${estado.whatsapp}?text=${encodeURIComponent(mensaje)}`;
+}
+
+async function cargarConfiguracion() {
+  const { whatsapp_numero } = await api("/api/configuracion");
+  estado.whatsapp = whatsapp_numero;
+  if (productoEnDetalle && detalleAbierto()) renderDetalle(); // el detalle pudo abrirse antes
+}
+
 function renderDetalle() {
   const p = productoEnDetalle;
   const agotado = p.stock <= 0;
-  const url = urlProducto(p.id);
-  const whatsapp = `https://wa.me/?text=${encodeURIComponent(`${p.nombre} · ${cop(p.precio)}\n${url}`)}`;
+  const whatsapp = urlWhatsappProducto(p);
   $("detalle-contenido").innerHTML = `
     <button type="button" data-cerrar-detalle aria-label="Cerrar detalle"
       class="absolute right-3 top-3 z-10 rounded-full bg-slate-950/80 p-2 text-slate-300 backdrop-blur hover:bg-slate-800 hover:text-white">
@@ -302,7 +314,7 @@ function renderDetalle() {
           </button>
           <a href="${escaparHTML(whatsapp)}" target="_blank" rel="noopener"
             class="rounded-xl border border-emerald-700/60 px-3 py-2 text-center text-sm font-medium text-emerald-300 hover:bg-emerald-500 hover:text-slate-950">
-            Enviar por WhatsApp
+            Preguntar por WhatsApp
           </a>
         </div>
         <button type="button" data-ver-carrito class="text-sm text-slate-400 underline-offset-4 hover:text-cyan-300 hover:underline">
@@ -446,5 +458,6 @@ window.addEventListener("popstate", () => {
 
 renderCarrito();
 cargarCategorias().catch(() => {});
+cargarConfiguracion().catch(() => {});
 cargarProductos();
 if (idProductoEnRuta() !== null) abrirDetalle(idProductoEnRuta());
