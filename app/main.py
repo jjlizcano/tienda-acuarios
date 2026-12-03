@@ -1,17 +1,20 @@
+import html
+import re
 import secrets
 from contextlib import asynccontextmanager
 from typing import Annotated
 from urllib.parse import quote
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, status
-from fastapi.responses import FileResponse
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, Request, UploadFile, status
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from .config import ADMIN_TOKEN, STATIC_DIR, WHATSAPP_NUMBER
+from .config import ADMIN_TOKEN, MEDIA_DIR, STATIC_DIR, URL_PUBLICA, WHATSAPP_NUMBER
 from .database import SessionLocal, get_db, normalizar
+from .imagenes import MAX_BYTES, ImagenInvalida, convertir_a_webp
 from .migraciones import migrar_bd
 from .models import Categoria, Pedido, PedidoItem, Producto
 from .schemas import (
@@ -38,6 +41,12 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(title="Tienda Acuarios", version="0.1.0", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
+# Fotos subidas (RF-12): fuera del código, en MEDIA_DIR (en Docker, dentro de un volumen).
+URL_FOTOS = "/media/productos/"
+DIR_FOTOS = MEDIA_DIR / "productos"
+DIR_FOTOS.mkdir(parents=True, exist_ok=True)
+app.mount("/media", StaticFiles(directory=MEDIA_DIR), name="media")
+
 DB = Annotated[Session, Depends(get_db)]
 
 
@@ -62,6 +71,57 @@ def pagina_tienda() -> FileResponse:
 @app.get("/admin", include_in_schema=False)
 def pagina_admin() -> FileResponse:
     return FileResponse(STATIC_DIR / "admin.html")
+
+
+PAGINA_NO_ENCONTRADO = """<!doctype html>
+<html lang="es">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Producto no disponible · Arrecife</title></head>
+<body style="font-family:system-ui,sans-serif;background:#020617;color:#e2e8f0;display:grid;place-items:center;min-height:100vh;margin:0;text-align:center">
+<main><p style="font-size:3rem;margin:0">🫧</p><h1>Este producto ya no está disponible</h1>
+<p><a href="/" style="color:#22d3ee">Ver la tienda</a></p></main>
+</body>
+</html>"""
+
+
+def url_absoluta(request: Request, ruta: str) -> str:
+    if ruta.startswith(("http://", "https://")):
+        return ruta
+    base = URL_PUBLICA or str(request.base_url).rstrip("/")
+    return f"{base}{ruta}"
+
+
+@app.get("/producto/{producto_id}", include_in_schema=False, response_class=HTMLResponse)
+def pagina_producto(producto_id: int, request: Request, db: DB) -> HTMLResponse:
+    """La tienda, con etiquetas Open Graph del producto para la vista previa al compartir (RF-13)."""
+    producto = db.get(Producto, producto_id)
+    if producto is None or not producto.activo:
+        return HTMLResponse(PAGINA_NO_ENCONTRADO, status_code=status.HTTP_404_NOT_FOUND)
+
+    def esc(texto: str) -> str:
+        return html.escape(texto, quote=True)
+
+    titulo = f"{producto.nombre} · Arrecife"
+    descripcion = f"{producto.descripcion} · {formato_cop(producto.precio)} COP"
+    meta = "\n  ".join([
+        f"<title>{esc(titulo)}</title>",
+        '<meta property="og:type" content="product">',
+        '<meta property="og:site_name" content="Arrecife">',
+        f'<meta property="og:title" content="{esc(producto.nombre)}">',
+        f'<meta property="og:description" content="{esc(descripcion)}">',
+        f'<meta property="og:image" content="{esc(url_absoluta(request, producto.imagen_url))}">',
+        f'<meta property="og:url" content="{esc(url_absoluta(request, f"/producto/{producto.id}"))}">',
+        '<meta name="twitter:card" content="summary_large_image">',
+    ])
+    plantilla = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+    # Reemplaza el <title> y la descripción genéricos de la tienda.
+    plantilla = re.sub(
+        r'<meta name="description"[^>]*>',
+        lambda _: f'<meta name="description" content="{esc(descripcion)}">',
+        plantilla,
+        count=1,
+    )
+    return HTMLResponse(re.sub(r"<title>[^<]*</title>", lambda _: meta, plantilla, count=1))
 
 
 # ---------- Catálogo ----------
@@ -171,6 +231,15 @@ def listar_productos(
     return db.scalars(consulta).all()
 
 
+@app.get("/api/productos/{producto_id}", response_model=ProductoOut)
+def obtener_producto(producto_id: int, db: DB):
+    """Detalle público (RF-13): los productos inactivos no existen para la tienda."""
+    producto = db.get(Producto, producto_id)
+    if producto is None or not producto.activo:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Producto no encontrado")
+    return producto
+
+
 def exigir_categoria_existente(db: Session, categoria_id: int | None) -> None:
     if categoria_id is not None and db.get(Categoria, categoria_id) is None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "La categoría no existe")
@@ -217,6 +286,52 @@ def actualizar_producto(producto_id: int, cambios: ProductoActualizar, db: DB):
         db.rollback()
         raise HTTPException(status.HTTP_409_CONFLICT, "Ya existe un producto con ese nombre")
     db.refresh(producto)  # la relación categoria puede haber cambiado
+    return producto
+
+
+def borrar_foto_subida(imagen_url: str) -> None:
+    """Borra una foto de MEDIA_DIR; las URL externas y los placeholder no se tocan."""
+    if not imagen_url.startswith(URL_FOTOS):
+        return
+    ruta = (DIR_FOTOS / imagen_url.removeprefix(URL_FOTOS)).resolve()
+    if ruta.parent == DIR_FOTOS.resolve():
+        ruta.unlink(missing_ok=True)
+
+
+@app.post(
+    "/api/productos/{producto_id}/imagen",
+    response_model=ProductoOut,
+    dependencies=[Depends(requiere_admin)],
+)
+def subir_imagen_producto(producto_id: int, db: DB, archivo: Annotated[UploadFile, File()]):
+    """Sube la foto del producto (RF-12): se valida, se reduce a 1200 px y se guarda como WebP."""
+    producto = db.get(Producto, producto_id)
+    if producto is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Producto no encontrado")
+
+    datos = archivo.file.read(MAX_BYTES + 1)
+    if len(datos) > MAX_BYTES:
+        raise HTTPException(
+            status.HTTP_413_CONTENT_TOO_LARGE, "La imagen pesa más de 8 MB"
+        )
+    try:
+        webp = convertir_a_webp(datos)
+    except ImagenInvalida as err:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(err)) from None
+
+    # El nombre lo genera el servidor: el del cliente se ignora.
+    nombre = f"{producto.id}-{secrets.token_hex(8)}.webp"
+    (DIR_FOTOS / nombre).write_bytes(webp)
+    anterior = producto.imagen_url
+    producto.imagen_url = f"{URL_FOTOS}{nombre}"
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        (DIR_FOTOS / nombre).unlink(missing_ok=True)
+        raise
+    borrar_foto_subida(anterior)
+    db.refresh(producto)
     return producto
 
 
