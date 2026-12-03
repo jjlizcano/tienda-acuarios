@@ -24,7 +24,7 @@ cp .env.example .env
 | Variable | Descripción | Por defecto |
 |---|---|---|
 | `WHATSAPP_NUMBER` | Número de la tienda en formato internacional sin `+`. | Sin número: el cliente elige el contacto en WhatsApp. |
-| `ADMIN_TOKEN` | Token exigido en la cabecera `X-Admin-Token` para crear, editar y eliminar productos, y para ver los inactivos en `/admin`. | Sin token: los endpoints de admin quedan abiertos. |
+| `ADMIN_TOKEN` | Token exigido en la cabecera `X-Admin-Token` para crear, editar y eliminar productos y categorías, y para ver los productos inactivos en `/admin`. | Sin token: los endpoints de admin quedan abiertos. |
 | `DATABASE_URL` | URL de la base de datos. | `sqlite:///<repo>/acuarios.db` |
 
 La app no carga `.env` por sí sola; pásalo a uvicorn con `--env-file .env`.
