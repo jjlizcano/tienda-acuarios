@@ -3,7 +3,7 @@ from urllib.parse import quote_plus
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .models import Producto
+from .models import Categoria, Producto
 
 
 def imagen_placeholder(nombre: str) -> str:
@@ -72,11 +72,20 @@ PRODUCTOS_INICIALES = [
 
 
 def sembrar_productos(db: Session) -> None:
-    """Precarga el catálogo solo si la tabla está vacía, para no pisar cambios hechos desde /admin."""
+    """Precarga el catálogo solo si la tabla está vacía, para no pisar cambios hechos desde /admin.
+
+    Las categorías las siembra la migración 0003; si alguna ya no existe, se omiten sus productos.
+    """
     if db.scalar(select(func.count()).select_from(Producto)):
         return
+    ids = {nombre: id_ for nombre, id_ in db.execute(select(Categoria.nombre, Categoria.id))}
     db.add_all(
-        Producto(**datos, imagen_url=imagen_placeholder(datos["nombre"]))
+        Producto(
+            **{k: v for k, v in datos.items() if k != "categoria"},
+            categoria_id=ids[datos["categoria"]],
+            imagen_url=imagen_placeholder(datos["nombre"]),
+        )
         for datos in PRODUCTOS_INICIALES
+        if datos["categoria"] in ids
     )
     db.commit()
