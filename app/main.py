@@ -75,8 +75,15 @@ def listar_productos(
     db: DB,
     categoria: str | None = None,
     q: Annotated[str | None, Query(max_length=100)] = None,
+    incluir_inactivos: bool = False,
+    x_admin_token: Annotated[str | None, Header()] = None,
 ):
+    """Catálogo público: solo productos activos. El panel de admin pide también los inactivos."""
     consulta = select(Producto).order_by(Producto.categoria, Producto.nombre)
+    if incluir_inactivos:
+        requiere_admin(x_admin_token)
+    else:
+        consulta = consulta.where(Producto.activo)
     if categoria:
         consulta = consulta.where(Producto.categoria == categoria)
     if q and (termino := normalizar(q.strip())):
@@ -131,6 +138,23 @@ def actualizar_producto(producto_id: int, cambios: ProductoActualizar, db: DB):
     return producto
 
 
+@app.delete(
+    "/api/productos/{producto_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(requiere_admin)],
+)
+def eliminar_producto(producto_id: int, db: DB) -> None:
+    """Borrado lógico: el producto deja de verse en la tienda, pero los pedidos lo conservan.
+
+    Se reactiva con `PATCH /api/productos/{id}` y `{"activo": true}`.
+    """
+    producto = db.get(Producto, producto_id)
+    if producto is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Producto no encontrado")
+    producto.activo = False
+    db.commit()
+
+
 # ---------- Pedidos ----------
 
 
@@ -163,6 +187,10 @@ def crear_pedido(datos: PedidoIn, db: DB):
     if faltantes := sorted(set(cantidades) - productos.keys()):
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST, f"Productos inexistentes: {faltantes}"
+        )
+    if inactivos := sorted(p.nombre for p in productos.values() if not p.activo):
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, f"Productos no disponibles: {', '.join(inactivos)}"
         )
 
     # Los precios salen de la base de datos, nunca del cliente.
