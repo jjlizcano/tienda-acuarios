@@ -6,6 +6,15 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .database import Base
 
 
+class Categoria(Base):
+    """Categorías del catálogo (RF-11), gestionadas desde /admin."""
+
+    __tablename__ = "categorias"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    nombre: Mapped[str] = mapped_column(String(40), unique=True)
+
+
 class Producto(Base):
     __tablename__ = "productos"
     __table_args__ = (
@@ -15,13 +24,18 @@ class Producto(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     nombre: Mapped[str] = mapped_column(String(120), unique=True)
-    categoria: Mapped[str] = mapped_column(String(40), index=True)
+    # Sin ON DELETE: una categoría con productos (activos o inactivos) no se puede borrar.
+    categoria_id: Mapped[int] = mapped_column(
+        ForeignKey("categorias.id", name="fk_productos_categoria_id"), index=True
+    )
     descripcion: Mapped[str] = mapped_column(String(300))
     precio: Mapped[int] = mapped_column(Integer)  # COP, sin decimales
     stock: Mapped[int] = mapped_column(Integer, default=0)
     imagen_url: Mapped[str] = mapped_column(String(500))
     # Borrado lógico (RF-10): los inactivos no salen en la tienda, pero conservan su historial.
     activo: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+
+    categoria: Mapped[Categoria] = relationship(lazy="joined")
 
 
 class Pedido(Base):
