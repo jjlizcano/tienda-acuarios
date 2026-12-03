@@ -50,3 +50,7 @@ uv run pytest
 ```
 
 Los tests usan una base de datos SQLite temporal y no tocan `acuarios.db`.
+
+## Requerimientos
+
+Lo implementado y lo pendiente, con sus criterios de aceptación, está en [`docs/REQUERIMIENTOS.md`](docs/REQUERIMIENTOS.md). Toda funcionalidad nueva se registra ahí antes de escribir código.
