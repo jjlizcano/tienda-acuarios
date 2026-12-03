@@ -16,10 +16,12 @@ from .config import ADMIN_TOKEN, MEDIA_DIR, STATIC_DIR, URL_PUBLICA, WHATSAPP_NU
 from .database import SessionLocal, get_db, normalizar
 from .imagenes import MAX_BYTES, ImagenInvalida, convertir_a_webp
 from .migraciones import migrar_bd
-from .models import Categoria, Pedido, PedidoItem, Producto
+from .models import Categoria, Configuracion, Pedido, PedidoItem, Producto
 from .schemas import (
     CategoriaIn,
     CategoriaOut,
+    ConfiguracionActualizar,
+    ConfiguracionOut,
     PedidoIn,
     PedidoItemOut,
     PedidoOut,
@@ -27,7 +29,7 @@ from .schemas import (
     ProductoCrear,
     ProductoOut,
 )
-from .seed import imagen_placeholder, sembrar_productos
+from .seed import CLAVE_WHATSAPP, imagen_placeholder, sembrar_configuracion, sembrar_productos
 
 
 @asynccontextmanager
@@ -35,6 +37,7 @@ async def lifespan(_app: FastAPI):
     migrar_bd()  # alembic upgrade head: crea o actualiza el esquema sin perder datos
     with SessionLocal() as db:
         sembrar_productos(db)
+        sembrar_configuracion(db, WHATSAPP_NUMBER)
     yield
 
 
@@ -352,10 +355,41 @@ def eliminar_producto(producto_id: int, db: DB) -> None:
     db.commit()
 
 
+# ---------- Configuración (RF-14) ----------
+
+
+def numero_whatsapp(db: Session) -> str:
+    """Número de la tienda guardado en la BD; vacío si no está configurado."""
+    ajuste = db.get(Configuracion, CLAVE_WHATSAPP)
+    return ajuste.valor if ajuste else ""
+
+
+@app.get("/api/configuracion", response_model=ConfiguracionOut)
+def obtener_configuracion(db: DB):
+    """Público: la tienda lo usa para el enlace "Preguntar por WhatsApp" del detalle."""
+    return ConfiguracionOut(whatsapp_numero=numero_whatsapp(db))
+
+
+@app.patch(
+    "/api/configuracion",
+    response_model=ConfiguracionOut,
+    dependencies=[Depends(requiere_admin)],
+)
+def actualizar_configuracion(datos: ConfiguracionActualizar, db: DB):
+    """Se aplica de inmediato a los pedidos nuevos y al detalle de producto, sin reiniciar."""
+    ajuste = db.get(Configuracion, CLAVE_WHATSAPP)
+    if ajuste is None:
+        db.add(Configuracion(clave=CLAVE_WHATSAPP, valor=datos.whatsapp_numero))
+    else:
+        ajuste.valor = datos.whatsapp_numero
+    db.commit()
+    return ConfiguracionOut(whatsapp_numero=datos.whatsapp_numero)
+
+
 # ---------- Pedidos ----------
 
 
-def url_whatsapp(pedido: Pedido) -> str:
+def url_whatsapp(pedido: Pedido, numero: str) -> str:
     lineas = [
         f"*Nuevo pedido #{pedido.id}* 🐠",
         f"Cliente: {pedido.cliente}",
@@ -368,7 +402,7 @@ def url_whatsapp(pedido: Pedido) -> str:
         "",
         f"*Total: {formato_cop(pedido.total)} COP*",
     ]
-    return f"https://wa.me/{WHATSAPP_NUMBER}?text={quote(chr(10).join(lineas))}"
+    return f"https://wa.me/{numero}?text={quote(chr(10).join(lineas))}"
 
 
 @app.post("/api/pedidos", response_model=PedidoOut, status_code=status.HTTP_201_CREATED)
@@ -432,5 +466,5 @@ def crear_pedido(datos: PedidoIn, db: DB):
         items=[PedidoItemOut.model_validate(i) for i in pedido.items],
         total=pedido.total,
         creado_en=pedido.creado_en,
-        whatsapp_url=url_whatsapp(pedido),
+        whatsapp_url=url_whatsapp(pedido, numero_whatsapp(db)),
     )
