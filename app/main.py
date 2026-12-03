@@ -10,11 +10,13 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from .config import ADMIN_TOKEN, CATEGORIAS, STATIC_DIR, WHATSAPP_NUMBER
+from .config import ADMIN_TOKEN, STATIC_DIR, WHATSAPP_NUMBER
 from .database import SessionLocal, get_db, normalizar
 from .migraciones import migrar_bd
-from .models import Pedido, PedidoItem, Producto
+from .models import Categoria, Pedido, PedidoItem, Producto
 from .schemas import (
+    CategoriaIn,
+    CategoriaOut,
     PedidoIn,
     PedidoItemOut,
     PedidoOut,
@@ -65,9 +67,73 @@ def pagina_admin() -> FileResponse:
 # ---------- Catálogo ----------
 
 
-@app.get("/api/categorias")
-def listar_categorias() -> list[str]:
-    return CATEGORIAS
+@app.get("/api/categorias", response_model=list[CategoriaOut])
+def listar_categorias(db: DB):
+    return db.scalars(select(Categoria).order_by(Categoria.nombre)).all()
+
+
+def obtener_categoria(db: Session, categoria_id: int) -> Categoria:
+    categoria = db.get(Categoria, categoria_id)
+    if categoria is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Categoría no encontrada")
+    return categoria
+
+
+def exigir_nombre_libre(db: Session, nombre: str, excepto_id: int | None = None) -> None:
+    """Nombres únicos sin distinguir mayúsculas ni tildes ("filtros" choca con "Filtros")."""
+    consulta = select(Categoria.id).where(func.normalizar(Categoria.nombre) == normalizar(nombre))
+    if excepto_id is not None:
+        consulta = consulta.where(Categoria.id != excepto_id)
+    if db.scalar(consulta) is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Ya existe una categoría con ese nombre")
+
+
+@app.post(
+    "/api/categorias",
+    response_model=CategoriaOut,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(requiere_admin)],
+)
+def crear_categoria(datos: CategoriaIn, db: DB):
+    exigir_nombre_libre(db, datos.nombre)
+    categoria = Categoria(nombre=datos.nombre)
+    db.add(categoria)
+    db.commit()
+    return categoria
+
+
+@app.patch(
+    "/api/categorias/{categoria_id}",
+    response_model=CategoriaOut,
+    dependencies=[Depends(requiere_admin)],
+)
+def renombrar_categoria(categoria_id: int, datos: CategoriaIn, db: DB):
+    categoria = obtener_categoria(db, categoria_id)
+    exigir_nombre_libre(db, datos.nombre, excepto_id=categoria_id)
+    categoria.nombre = datos.nombre
+    db.commit()
+    return categoria
+
+
+@app.delete(
+    "/api/categorias/{categoria_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(requiere_admin)],
+)
+def eliminar_categoria(categoria_id: int, db: DB) -> None:
+    """Solo si no tiene productos, ni activos ni inactivos (los inactivos se pueden reactivar)."""
+    categoria = obtener_categoria(db, categoria_id)
+    total = db.scalar(
+        select(func.count()).select_from(Producto).where(Producto.categoria_id == categoria_id)
+    )
+    if total:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"La categoría tiene {total} producto{'s' if total != 1 else ''} "
+            "(activos o inactivos): muévelos a otra categoría antes de eliminarla",
+        )
+    db.delete(categoria)
+    db.commit()
 
 
 @app.get("/api/productos", response_model=list[ProductoOut])
@@ -78,24 +144,36 @@ def listar_productos(
     incluir_inactivos: bool = False,
     x_admin_token: Annotated[str | None, Header()] = None,
 ):
-    """Catálogo público: solo productos activos. El panel de admin pide también los inactivos."""
-    consulta = select(Producto).order_by(Producto.categoria, Producto.nombre)
+    """Catálogo público: solo productos activos. El panel de admin pide también los inactivos.
+
+    `categoria` filtra por el nombre de la categoría.
+    """
+    consulta = (
+        select(Producto)
+        .join(Producto.categoria)
+        .order_by(Categoria.nombre, Producto.nombre)
+    )
     if incluir_inactivos:
         requiere_admin(x_admin_token)
     else:
         consulta = consulta.where(Producto.activo)
     if categoria:
-        consulta = consulta.where(Producto.categoria == categoria)
+        consulta = consulta.where(Categoria.nombre == categoria)
     if q and (termino := normalizar(q.strip())):
         patron = f"%{termino}%"
         consulta = consulta.where(
             or_(
                 func.normalizar(Producto.nombre).like(patron),
                 func.normalizar(Producto.descripcion).like(patron),
-                func.normalizar(Producto.categoria).like(patron),
+                func.normalizar(Categoria.nombre).like(patron),
             )
         )
     return db.scalars(consulta).all()
+
+
+def exigir_categoria_existente(db: Session, categoria_id: int | None) -> None:
+    if categoria_id is not None and db.get(Categoria, categoria_id) is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "La categoría no existe")
 
 
 @app.post(
@@ -105,6 +183,7 @@ def listar_productos(
     dependencies=[Depends(requiere_admin)],
 )
 def crear_producto(datos: ProductoCrear, db: DB):
+    exigir_categoria_existente(db, datos.categoria_id)
     valores = datos.model_dump()
     valores["imagen_url"] = valores["imagen_url"] or imagen_placeholder(datos.nombre)
     producto = Producto(**valores)
@@ -114,6 +193,7 @@ def crear_producto(datos: ProductoCrear, db: DB):
     except IntegrityError:
         db.rollback()
         raise HTTPException(status.HTTP_409_CONFLICT, "Ya existe un producto con ese nombre")
+    db.refresh(producto)  # carga la relación categoria para la respuesta
     return producto
 
 
@@ -126,6 +206,7 @@ def actualizar_producto(producto_id: int, cambios: ProductoActualizar, db: DB):
     producto = db.get(Producto, producto_id)
     if producto is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Producto no encontrado")
+    exigir_categoria_existente(db, cambios.categoria_id)
     for campo, valor in cambios.model_dump(exclude_unset=True).items():
         if valor is None:
             continue  # ningún campo del producto admite nulos
@@ -135,6 +216,7 @@ def actualizar_producto(producto_id: int, cambios: ProductoActualizar, db: DB):
     except IntegrityError:
         db.rollback()
         raise HTTPException(status.HTTP_409_CONFLICT, "Ya existe un producto con ese nombre")
+    db.refresh(producto)  # la relación categoria puede haber cambiado
     return producto
 
 
