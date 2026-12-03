@@ -93,7 +93,7 @@ Copia `.env.example` a `.env` (en cada worktree nuevo también: nacen sin `.env`
 | Variable | Para qué | Si no está definida |
 |---|---|---|
 | `WHATSAPP_NUMBER` | Número de la tienda en formato internacional sin `+` (p. ej. `573000000000`) para el enlace `wa.me`. | El enlace `wa.me` deja que el cliente elija el contacto. |
-| `ADMIN_TOKEN` | Si existe, `POST/PATCH /api/productos` exigen la cabecera `X-Admin-Token` (la página `/admin` tiene un campo para ella). | **Los endpoints de admin quedan abiertos.** |
+| `ADMIN_TOKEN` | Si existe, `POST/PATCH/DELETE /api/productos` y `GET /api/productos?incluir_inactivos=true` exigen la cabecera `X-Admin-Token` (la página `/admin` tiene un campo para ella). | **Los endpoints de admin quedan abiertos.** |
 | `DATABASE_URL` | URL de la base de datos. | `sqlite:///<repo>/acuarios.db` |
 
 ## Arquitectura
@@ -103,6 +103,7 @@ Copia `.env.example` a `.env` (en cada worktree nuevo también: nacen sin `.env`
 - **Migraciones** (Alembic, `alembic/`): `alembic/env.py` usa el `engine` de `app/database.py`, así que migra la BD de `DATABASE_URL`, con `render_as_batch=True` para SQLite. La migración `0001` es idempotente: en BD creadas antes de Alembic con `create_all` (sin `alembic_version`) no recrea las tablas y solo registra la versión. `tests/test_migraciones.py` comprueba que las migraciones coinciden con los modelos.
 - **Dinero** en enteros COP en todas partes (sin decimales). `PedidoItem` guarda una copia de `nombre` y `precio_unitario` en el momento de la compra.
 - **Búsqueda** (`GET /api/productos?q=`): usa la función SQLite propia `normalizar` (minúsculas, sin tildes), registrada en cada conexión en `app/database.py`. Es específica de SQLite: cambiar de motor exige reemplazarla.
+- **Borrado lógico de productos** (RF-10): `DELETE /api/productos/{id}` pone `activo = false`; nunca se borran filas, porque `pedido_items` apunta a `productos`. El catálogo público filtra `Producto.activo`; el admin pide `?incluir_inactivos=true` y reactiva con `PATCH {"activo": true}`. Un pedido con un producto inactivo da 400. El nombre de un producto inactivo sigue ocupado (crear otro igual da 409): se reactiva en lugar de recrearlo.
 - **Creación de pedidos** (`POST /api/pedidos`): los precios salen siempre de la BD, nunca del cliente. Las líneas duplicadas se fusionan. El stock se descuenta con un `UPDATE … WHERE stock >= n` condicional; si alguna línea falla, se revierte toda la transacción con un 400 ("Stock insuficiente…"). Los IDs de producto desconocidos también dan 400, y los nombres de producto duplicados al crear/editar dan 409. La respuesta incluye `whatsapp_url`, que el servidor construye con el mensaje formateado (`url_whatsapp`).
 - **Categorías:** lista fija (`CATEGORIAS` en `app/config.py`). Los esquemas Pydantic validan contra ella y el frontend la obtiene de `/api/categorias`.
 - **Frontend** (`static/`, montado en `/static`; `/` y `/admin` devuelven los HTML): Tailwind v4 por CDN, sin build. `static/js/comun.js` (wrapper `api()` de fetch, formato COP, escape de HTML, toast) se carga antes que `tienda.js` o `admin.js` como script clásico, así que comparten globales. El carrito vive en `localStorage` y se resincroniza con precios y stock del catálogo en cada carga. Escapa con `escaparHTML` cualquier texto que venga de la BD antes de insertarlo con `innerHTML`.
