@@ -390,8 +390,10 @@ def actualizar_configuracion(datos: ConfiguracionActualizar, db: DB):
 
 
 def url_whatsapp(pedido: Pedido, numero: str) -> str:
+    # Sin emojis ni otros caracteres de 4 bytes en UTF-8: la redirección de wa.me a
+    # api.whatsapp.com los convierte en "�" (RF-7 CA3).
     lineas = [
-        f"*Nuevo pedido #{pedido.id}* 🐠",
+        f"*Nuevo pedido #{pedido.id}*",
         f"Cliente: {pedido.cliente}",
         f"Teléfono: {pedido.telefono}",
         "",
