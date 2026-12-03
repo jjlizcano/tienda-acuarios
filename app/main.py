@@ -11,7 +11,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .config import ADMIN_TOKEN, CATEGORIAS, STATIC_DIR, WHATSAPP_NUMBER
-from .database import Base, SessionLocal, engine, get_db, normalizar
+from .database import SessionLocal, get_db, normalizar
+from .migraciones import migrar_bd
 from .models import Pedido, PedidoItem, Producto
 from .schemas import (
     PedidoIn,
@@ -26,7 +27,7 @@ from .seed import imagen_placeholder, sembrar_productos
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    Base.metadata.create_all(engine)
+    migrar_bd()  # alembic upgrade head: crea o actualiza el esquema sin perder datos
     with SessionLocal() as db:
         sembrar_productos(db)
     yield
