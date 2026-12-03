@@ -44,6 +44,7 @@ Verificación en navegador: los criterios de interfaz se recorrieron en el naveg
 - [x] **RF-7 · Mensaje de pedido por WhatsApp**
   - CA1: la respuesta del pedido incluye `whatsapp_url` hacia `wa.me/<numero>` ~~`wa.me/<WHATSAPP_NUMBER>`~~ (el número configurado, RF-14) con el número de pedido. *(`test_crear_pedido_valido_descuenta_stock`)*
   - CA2: el mensaje incluye cliente, cada línea con cantidad y subtotal, y el total en formato COP (`$150.000`). *(`test_mensaje_whatsapp_incluye_cliente_lineas_y_total`)*
+  - CA3: el texto fijo del mensaje no lleva emojis ni otros caracteres de 4 bytes en UTF-8, porque la redirección de `wa.me` a `api.whatsapp.com` los convierte en "�" (el 🐠 del encabezado llegaba así). El encabezado queda `*Nuevo pedido #<id>*`. *(`test_mensaje_whatsapp_sin_caracteres_de_4_bytes`)*
 
 - [x] **RF-8 · Catálogo inicial y páginas**
   - CA1: con la tabla vacía, el arranque siembra los 8 productos de `app/seed.py`. *(`test_listar_productos`)*
