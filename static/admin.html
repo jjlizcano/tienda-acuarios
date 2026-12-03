@@ -98,6 +98,20 @@
         <button type="submit" class="rounded-lg bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-cyan-400">Crear categoría</button>
       </form>
     </section>
+
+    <!-- Configuración (RF-14) -->
+    <section class="rounded-xl border border-slate-800 bg-slate-900/50 p-5">
+      <h2 class="text-base font-semibold text-white">Configuración</h2>
+      <p class="mb-4 mt-1 text-xs text-slate-400">Número de WhatsApp de la tienda en formato internacional (código de país + número, p. ej. 57 300 000 0000). Se usa al finalizar pedidos y en "Preguntar por WhatsApp" del detalle de cada producto, desde el momento en que lo guardas.</p>
+      <form id="form-configuracion" class="flex flex-wrap items-end gap-3">
+        <label class="block">
+          <span class="mb-1 block text-xs font-medium text-slate-400">WhatsApp de la tienda</span>
+          <input name="whatsapp_numero" id="whatsapp-numero" type="tel" inputmode="tel" required maxlength="30"
+            pattern="[0-9 +\-]+" placeholder="573000000000" class="campo w-64">
+        </label>
+        <button type="submit" class="rounded-lg bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-cyan-400">Guardar número</button>
+      </form>
+    </section>
   </main>
 
   <div id="toast" role="status" aria-live="polite"
