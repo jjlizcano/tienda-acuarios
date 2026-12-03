@@ -210,6 +210,22 @@ def test_mensaje_whatsapp_incluye_cliente_lineas_y_total(client):
     assert "*Total: $150.000 COP*" in mensaje
 
 
+def test_mensaje_whatsapp_sin_caracteres_de_4_bytes(client):
+    """RF-7 CA3: la redirección de wa.me convierte los emojis (4 bytes en UTF-8) en "�"."""
+    from urllib.parse import unquote
+
+    prime = producto_por_nombre(client, "Seachem Prime 250 ml")
+    pedido = client.post("/api/pedidos", json={
+        "cliente": "Ana Pérez",
+        "telefono": "3001234567",
+        "items": [{"producto_id": prime["id"], "cantidad": 1}],
+    }).json()
+
+    mensaje = unquote(pedido["whatsapp_url"].split("?text=", 1)[1])
+    assert mensaje.startswith(f"*Nuevo pedido #{pedido['id']}*\n")
+    assert [c for c in mensaje if ord(c) > 0xFFFF] == []
+
+
 # ---------- RF-8 · Semilla y páginas ----------
 
 
