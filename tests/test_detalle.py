@@ -1,0 +1,124 @@
+"""RF-13 · Vista de detalle de producto con URL compartible."""
+
+import html
+import io
+import re
+
+from PIL import Image
+
+
+def producto_por_nombre(client, nombre: str) -> dict:
+    return next(p for p in client.get("/api/productos").json() if p["nombre"] == nombre)
+
+
+def meta(pagina: str, propiedad: str) -> str:
+    coincidencia = re.search(rf'<meta property="{propiedad}" content="([^"]*)">', pagina)
+    assert coincidencia, f"falta {propiedad}"
+    return html.unescape(coincidencia.group(1))
+
+
+# CA1
+
+
+def test_obtener_producto_activo(client):
+    chihiros = producto_por_nombre(client, "Chihiros WRGB II 60")
+
+    resp = client.get(f"/api/productos/{chihiros['id']}")
+
+    assert resp.status_code == 200
+    assert resp.json() == chihiros
+
+
+def test_obtener_producto_inexistente_o_inactivo_da_404(client):
+    chihiros = producto_por_nombre(client, "Chihiros WRGB II 60")
+    client.delete(f"/api/productos/{chihiros['id']}")
+
+    assert client.get(f"/api/productos/{chihiros['id']}").status_code == 404
+    assert client.get("/api/productos/999999").status_code == 404
+
+
+# CA2
+
+
+def test_pagina_de_producto_con_etiquetas_open_graph(client):
+    chihiros = producto_por_nombre(client, "Chihiros WRGB II 60")
+
+    resp = client.get(f"/producto/{chihiros['id']}")
+
+    assert resp.status_code == 200
+    assert resp.headers["content-type"].startswith("text/html")
+    pagina = resp.text
+    assert "<title>Chihiros WRGB II 60 · Arrecife</title>" in pagina
+    assert pagina.count("<title>") == 1
+    assert meta(pagina, "og:title") == "Chihiros WRGB II 60"
+    assert "$1.250.000 COP" in meta(pagina, "og:description")
+    assert meta(pagina, "og:image") == chihiros["imagen_url"]  # el placeholder ya es absoluto
+    assert meta(pagina, "og:url") == f"http://testserver/producto/{chihiros['id']}"
+    assert '<script src="/static/js/tienda.js">' in pagina  # es la tienda
+
+
+def test_og_image_absoluta_para_fotos_subidas_y_url_publica(client, monkeypatch):
+    monkeypatch.setattr("app.main.URL_PUBLICA", "https://tienda.example.com")
+    producto = client.get("/api/productos").json()[0]
+    salida = io.BytesIO()
+    Image.new("RGB", (300, 200), (0, 100, 200)).save(salida, "JPEG")
+    url = client.post(
+        f"/api/productos/{producto['id']}/imagen", files={"archivo": ("f.jpg", salida.getvalue(), "image/jpeg")}
+    ).json()["imagen_url"]
+
+    pagina = client.get(f"/producto/{producto['id']}").text
+
+    assert meta(pagina, "og:image") == f"https://tienda.example.com{url}"
+    assert meta(pagina, "og:url") == f"https://tienda.example.com/producto/{producto['id']}"
+
+
+# CA3
+
+
+def test_pagina_de_producto_inexistente_o_inactivo_da_404_con_enlace_a_la_tienda(client):
+    chihiros = producto_por_nombre(client, "Chihiros WRGB II 60")
+    client.delete(f"/api/productos/{chihiros['id']}")
+
+    for ruta in (f"/producto/{chihiros['id']}", "/producto/999999"):
+        resp = client.get(ruta)
+        assert resp.status_code == 404
+        assert resp.headers["content-type"].startswith("text/html")
+        assert 'href="/"' in resp.text
+        assert "Chihiros" not in resp.text
+
+
+# CA4, CA5 y CA6 (comportamiento del cliente; recorrido también en el navegador)
+
+
+def test_interfaz_de_detalle_en_la_tienda(client):
+    index = client.get("/").text
+    js = client.get("/static/js/tienda.js").text
+
+    assert 'id="detalle"' in index
+    assert 'href="/producto/${p.id}" data-detalle' in js  # las tarjetas enlazan al detalle
+    assert "api(`/api/productos/${id}`)" in js
+    assert "agregarAlCarrito(productoEnDetalle)" in js  # mismo carrito y control de stock
+    assert "history.pushState" in js and '"popstate"' in js
+    assert "navigator.share" in js and "navigator.clipboard.writeText" in js
+    assert "https://wa.me/?text=" in js
+
+
+# CA7
+
+
+def test_texto_de_la_bd_se_escapa_en_la_pagina_y_en_el_cliente(client):
+    producto = client.get("/api/productos").json()[0]
+    nombre = '<script>alert("x")</script> Lámpara "pro"'
+    assert client.patch(f"/api/productos/{producto['id']}", json={"nombre": nombre}).status_code == 200
+
+    pagina = client.get(f"/producto/{producto['id']}").text
+
+    assert "<script>alert" not in pagina
+    assert "&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;" in pagina
+    assert meta(pagina, "og:title") == nombre
+
+    js = client.get("/static/js/tienda.js").text.replace("\r\n", "\n")
+    inicio = js.index("function renderDetalle")
+    funcion = js[inicio:js.index("\n}\n", inicio)]
+    for campo in ("p.nombre", "p.descripcion", "p.categoria", "p.imagen_url", "whatsapp"):
+        assert f"escaparHTML({campo})" in funcion

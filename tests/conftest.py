@@ -8,6 +8,8 @@ _tmp = Path(tempfile.mkdtemp(prefix="acuarios-tests-"))
 os.environ["DATABASE_URL"] = f"sqlite:///{_tmp / 'test.db'}"
 os.environ["WHATSAPP_NUMBER"] = "573000000000"
 os.environ["ADMIN_TOKEN"] = ""
+os.environ["MEDIA_DIR"] = str(_tmp / "media")  # fotos subidas (RF-12), nunca en media/ del repo
+os.environ["URL_PUBLICA"] = ""
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
