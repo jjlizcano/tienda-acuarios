@@ -41,7 +41,41 @@ uv run uvicorn app.main:app --reload --env-file .env
 - Administración: <http://127.0.0.1:8000/admin>
 - Documentación de la API: <http://127.0.0.1:8000/docs>
 
-En el primer arranque se crean las tablas y se siembra el catálogo de ejemplo. No hay migraciones: si cambias un modelo, borra `acuarios.db` para que se recree.
+Al arrancar, la app aplica las migraciones pendientes (`alembic upgrade head`) y, si la tabla de productos está vacía, siembra el catálogo de ejemplo.
+
+## Migraciones (Alembic)
+
+El esquema de la base de datos se gestiona con [Alembic](https://alembic.sqlalchemy.org/). Las migraciones viven en `alembic/versions/` y se aplican sobre la BD de `DATABASE_URL` (la misma que usa la app).
+
+```sh
+uv run alembic current                 # versión aplicada en la BD
+uv run alembic upgrade head            # aplicar las migraciones pendientes (la app también lo hace al arrancar)
+uv run alembic history                 # listado de migraciones
+uv run alembic revision --autogenerate -m "describe el cambio"   # nueva migración tras cambiar app/models.py
+```
+
+Para usar otra BD, define `DATABASE_URL` antes del comando (p. ej. `DATABASE_URL=sqlite:///ruta/a/otra.db uv run alembic current`).
+
+### Bases de datos creadas antes de Alembic
+
+Las BD creadas por versiones anteriores (con `create_all`) tienen las tablas pero no la tabla `alembic_version`. No hace falta hacer nada especial: la migración inicial `0001` es idempotente, no recrea las tablas que ya existen y solo registra la versión. Las migraciones siguientes se aplican con normalidad.
+
+### Procedimiento en producción
+
+1. **Detén la app** y **haz una copia de la BD** (con SQLite basta copiar el archivo, p. ej. `cp acuarios.db acuarios.db.bak-AAAAMMDD`).
+2. Despliega el código nuevo y ejecuta `uv sync`.
+3. Aplica las migraciones: `uv run alembic upgrade head` (o arranca la app, que lo hace sola).
+4. Comprueba con `uv run alembic current` que la BD está en `(head)`.
+5. Si algo falla, detén la app y restaura la copia del paso 1. **No uses `alembic downgrade` en producción:** puede borrar datos.
+
+### Al cambiar un modelo
+
+1. Edita `app/models.py`.
+2. Genera la migración: `uv run alembic revision --autogenerate -m "..."`.
+3. **Revisa el archivo generado** en `alembic/versions/`: autogenerate no detecta todo (renombrados, datos a migrar). En SQLite los `ALTER TABLE` complejos usan el modo *batch*, que recrea la tabla.
+4. Ejecuta `uv run pytest`: `test_migraciones_coinciden_con_los_modelos` falla si un modelo cambió sin su migración.
+
+Ya no hace falta borrar `acuarios.db` al cambiar un modelo.
 
 ## Pruebas
 

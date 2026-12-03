@@ -22,7 +22,7 @@ Estas reglas no son sugerencias. Si una tarea parece exigir romper alguna, deten
 
 ### Estructura de carpetas
 
-- **El código de la app vive en `app/`.** Los tests viven en `tests/`.
+- **El código de la app vive en `app/`.** Los tests viven en `tests/`. Las migraciones de Alembic, en `alembic/versions/`.
 - **No crees carpetas de primer nivel nuevas** (`src/`, `lib/`, `utils/`…) sin que te lo pidan. Si algo no encaja en la estructura, pregunta.
 - **Monolito: el frontend es estático en `static/`, sin paso de build.**
 
@@ -44,7 +44,7 @@ Estas reglas no son sugerencias. Si una tarea parece exigir romper alguna, deten
 
 - **Ejecuta `uv run pytest` antes de cada commit.** Si falla, **no hagas commit**: arregla el código o informa del fallo con su salida.
 - **Todo cambio de comportamiento trae tests** del caso feliz y del caso de error principal.
-- **Los tests nunca usan la BD ni los servicios reales.** `tests/conftest.py` apunta `DATABASE_URL` a un SQLite temporal **antes de importar la app** (porque `app/config.py` lee las variables al importarse). La fixture `client` borra las tablas y deja que el `lifespan` las recree y siembre, así que cada test parte del catálogo inicial. Los tests nunca tocan `acuarios.db`.
+- **Los tests nunca usan la BD ni los servicios reales.** `tests/conftest.py` apunta `DATABASE_URL` a un SQLite temporal **antes de importar la app** (porque `app/config.py` lee las variables al importarse). La fixture `client` borra las tablas (también `alembic_version`) y deja que el `lifespan` aplique las migraciones y siembre, así que cada test parte del catálogo inicial. Los tests nunca tocan `acuarios.db`.
 - **No borres, saltes (`skip`) ni debilites tests** para que la suite pase.
 
 ### Git y flujo de trabajo
@@ -56,6 +56,13 @@ Estas reglas no son sugerencias. Si una tarea parece exigir romper alguna, deten
 - **El cuerpo del PR cita los `RF-<n>`** de `docs/REQUERIMIENTOS.md` que implementa o modifica.
 - **Antes de commitear,** revisa `git status --short` y `git diff --staged` para confirmar que no se cuela `.env`, ninguna BD ni archivos ajenos a la tarea.
 - **Si cambias un código de respuesta, una dependencia o algo que no se pidió,** dilo explícitamente en tu respuesta.
+
+### Migraciones
+
+- **Todo cambio en `app/models.py` trae su migración** en el mismo commit: `uv run alembic revision --autogenerate -m "..."`, y revisa el archivo generado antes de commitearlo.
+- **Nunca edites una migración ya fusionada en `main`:** puede estar aplicada en producción. Crea una nueva.
+- **Las migraciones no pierden datos:** si cambian columnas con datos, migra los datos dentro de la propia migración. En SQLite usa `op.batch_alter_table` para los `ALTER TABLE`.
+- **No uses `create_all` ni borres `acuarios.db`** para cambiar el esquema.
 
 ### Autoría (cero auto-atribución)
 
@@ -72,6 +79,9 @@ uv sync                                                   # instalar dependencia
 uv run uvicorn app.main:app --reload --env-file .env      # servidor de desarrollo → http://127.0.0.1:8000 (tienda: /, admin: /admin, API: /docs)
 uv run pytest                                             # toda la suite
 uv run pytest tests/test_api.py::test_crear_pedido_valido_descuenta_stock   # un solo test
+uv run alembic upgrade head                               # aplicar migraciones (la app también lo hace al arrancar)
+uv run alembic current                                    # versión aplicada en la BD
+uv run alembic revision --autogenerate -m "..."           # nueva migración tras cambiar un modelo
 ```
 
 No hay linter ni formateador configurados.
@@ -89,7 +99,8 @@ Copia `.env.example` a `.env` (en cada worktree nuevo también: nacen sin `.env`
 ## Arquitectura
 
 - **Paquete `app/`,** importado como `app.main:app` desde la raíz. El proyecto no es instalable (`[tool.uv] package = false`, sin build-system): no hay `src/` ni console script.
-- **Arranque** (`lifespan` en `app/main.py`): `Base.metadata.create_all` y `sembrar_productos`, que siembra los 8 productos de `app/seed.py` **solo si la tabla `productos` está vacía**. No hay migraciones: tras cambiar un modelo, borra `acuarios.db` (está en `.gitignore`) para que se recree.
+- **Arranque** (`lifespan` en `app/main.py`): `migrar_bd()` (`app/migraciones.py`, equivale a `alembic upgrade head`) y `sembrar_productos`, que siembra los 8 productos de `app/seed.py` **solo si la tabla `productos` está vacía**.
+- **Migraciones** (Alembic, `alembic/`): `alembic/env.py` usa el `engine` de `app/database.py`, así que migra la BD de `DATABASE_URL`, con `render_as_batch=True` para SQLite. La migración `0001` es idempotente: en BD creadas antes de Alembic con `create_all` (sin `alembic_version`) no recrea las tablas y solo registra la versión. `tests/test_migraciones.py` comprueba que las migraciones coinciden con los modelos.
 - **Dinero** en enteros COP en todas partes (sin decimales). `PedidoItem` guarda una copia de `nombre` y `precio_unitario` en el momento de la compra.
 - **Búsqueda** (`GET /api/productos?q=`): usa la función SQLite propia `normalizar` (minúsculas, sin tildes), registrada en cada conexión en `app/database.py`. Es específica de SQLite: cambiar de motor exige reemplazarla.
 - **Creación de pedidos** (`POST /api/pedidos`): los precios salen siempre de la BD, nunca del cliente. Las líneas duplicadas se fusionan. El stock se descuenta con un `UPDATE … WHERE stock >= n` condicional; si alguna línea falla, se revierte toda la transacción con un 400 ("Stock insuficiente…"). Los IDs de producto desconocidos también dan 400, y los nombres de producto duplicados al crear/editar dan 409. La respuesta incluye `whatsapp_url`, que el servidor construye con el mensaje formateado (`url_whatsapp`).

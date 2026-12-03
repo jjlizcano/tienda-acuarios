@@ -16,9 +16,22 @@ from app.database import Base, engine  # noqa: E402
 from app.main import app  # noqa: E402
 
 
+def vaciar_bd() -> None:
+    """Borra todas las tablas, también `alembic_version` (no está en los modelos)."""
+    Base.metadata.drop_all(engine)
+    with engine.begin() as conn:
+        conn.exec_driver_sql("DROP TABLE IF EXISTS alembic_version")
+
+
+@pytest.fixture
+def bd_vacia() -> None:
+    """BD sin ninguna tabla, sin arrancar la app."""
+    vaciar_bd()
+
+
 @pytest.fixture
 def client():
-    """Cliente con la BD recién creada y sembrada (el lifespan crea las tablas y la precarga)."""
-    Base.metadata.drop_all(engine)
+    """Cliente con la BD recién creada y sembrada (el lifespan aplica las migraciones y la precarga)."""
+    vaciar_bd()
     with TestClient(app) as c:
         yield c
