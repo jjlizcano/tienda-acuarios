@@ -17,11 +17,15 @@ function escaparHTML(texto) {
   })[c]);
 }
 
-/** fetch + JSON con mensajes de error legibles (incluye los 422 de FastAPI). */
+/**
+ * fetch + JSON con mensajes de error legibles (incluye los 422 de FastAPI).
+ * Con un FormData como body, el navegador pone el Content-Type multipart (subida de fotos).
+ */
 async function api(url, opciones = {}) {
+  const json = !(opciones.body instanceof FormData);
   const resp = await fetch(url, {
     ...opciones,
-    headers: { "Content-Type": "application/json", ...(opciones.headers || {}) },
+    headers: { ...(json ? { "Content-Type": "application/json" } : {}), ...(opciones.headers || {}) },
   });
   const datos = await resp.json().catch(() => null);
   if (!resp.ok) {

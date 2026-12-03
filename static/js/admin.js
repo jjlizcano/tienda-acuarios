@@ -53,7 +53,12 @@ function renderInventario() {
     <tr data-id="${p.id}" data-nombre="${escaparHTML(p.nombre)}" class="hover:bg-slate-900/50 ${p.activo ? "" : "opacity-60"}">
       <td class="px-4 py-3">
         <div class="flex items-center gap-3">
-          <img src="${escaparHTML(p.imagen_url)}" alt="" class="size-10 rounded-md object-cover bg-slate-800">
+          <label class="group relative shrink-0 cursor-pointer" title="Cambiar foto">
+            <img src="${escaparHTML(p.imagen_url)}" alt="" class="size-10 rounded-md object-cover bg-slate-800">
+            <span class="absolute inset-0 grid place-items-center rounded-md bg-slate-950/70 text-[10px] font-semibold text-cyan-300 opacity-0 group-hover:opacity-100">Foto</span>
+            <input type="file" data-foto accept="image/jpeg,image/png,image/webp" class="sr-only"
+              aria-label="Cambiar foto de ${escaparHTML(p.nombre)}">
+          </label>
           <span class="font-medium text-white">${escaparHTML(p.nombre)}</span>
           ${p.activo ? "" : '<span class="rounded-full border border-rose-700/60 px-2 py-0.5 text-xs text-rose-300">Inactivo</span>'}
         </div>
@@ -144,6 +149,37 @@ async function guardarProducto(fila, boton) {
   }
 }
 
+// ---------- Fotos (RF-12) ----------
+
+const MAX_BYTES_FOTO = 8 * 1024 * 1024; // el servidor responde 413 por encima
+
+/** Sube la foto; el servidor la valida, la reduce a 1200 px y la guarda como WebP. */
+function subirFoto(productoId, archivo) {
+  if (archivo.size > MAX_BYTES_FOTO) {
+    return Promise.reject(new Error("La imagen pesa más de 8 MB"));
+  }
+  const datos = new FormData();
+  datos.append("archivo", archivo);
+  return adminApi(`/api/productos/${productoId}/imagen`, { method: "POST", body: datos });
+}
+
+$("tabla").addEventListener("change", async (e) => {
+  const campo = e.target.closest("[data-foto]");
+  const archivo = campo?.files[0];
+  if (!archivo) return;
+  const fila = campo.closest("tr");
+  campo.disabled = true;
+  try {
+    const p = await subirFoto(fila.dataset.id, archivo);
+    mostrarToast(`Foto de "${p.nombre}" actualizada`);
+    await cargarTodo();
+  } catch (err) {
+    mostrarToast(`No se pudo subir la foto: ${err.message}`, "error");
+    campo.value = "";
+    campo.disabled = false;
+  }
+});
+
 $("tabla").addEventListener("click", (e) => {
   const fila = e.target.closest("tr");
   const eliminar = e.target.closest("[data-eliminar]");
@@ -158,18 +194,28 @@ $("form-nuevo").addEventListener("submit", async (e) => {
   e.preventDefault();
   const form = e.target;
   const datos = Object.fromEntries(new FormData(form));
+  const foto = form.foto.files[0];
+  delete datos.foto;
   datos.precio = Number(datos.precio);
   datos.stock = Number(datos.stock);
   datos.categoria_id = Number(datos.categoria_id);
   if (!datos.imagen_url) delete datos.imagen_url;
+  let p;
   try {
-    const p = await adminApi("/api/productos", { method: "POST", body: JSON.stringify(datos) });
-    form.reset();
-    mostrarToast(`Producto "${p.nombre}" creado`);
-    await cargarTodo();
+    p = await adminApi("/api/productos", { method: "POST", body: JSON.stringify(datos) });
   } catch (err) {
     mostrarToast(err.message, "error");
+    return;
   }
+  form.reset();
+  // Primero se crea el producto y después se sube la foto: si falla, queda con su placeholder.
+  try {
+    if (foto) await subirFoto(p.id, foto);
+    mostrarToast(`Producto "${p.nombre}" creado`);
+  } catch (err) {
+    mostrarToast(`Producto "${p.nombre}" creado, pero la foto no se subió: ${err.message}`, "error");
+  }
+  await cargarTodo().catch((err) => mostrarToast(err.message, "error"));
 });
 
 // ---------- Categorías ----------

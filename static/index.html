@@ -64,6 +64,13 @@
     <section id="catalogo" class="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"></section>
   </main>
 
+  <!-- Detalle de producto (RF-13): /producto/<id> -->
+  <div id="detalle" class="fixed inset-0 z-[45] hidden items-end justify-center bg-slate-950/80 backdrop-blur-sm sm:items-center sm:p-6"
+    role="dialog" aria-modal="true" aria-labelledby="detalle-nombre">
+    <article id="detalle-contenido"
+      class="relative max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-t-2xl border border-cyan-900/40 bg-slate-950 shadow-2xl shadow-black sm:rounded-2xl"></article>
+  </div>
+
   <!-- Fondo del carrito -->
   <div id="overlay" class="pointer-events-none fixed inset-0 z-40 bg-slate-950/70 opacity-0 backdrop-blur-sm transition-opacity duration-300"></div>
 
