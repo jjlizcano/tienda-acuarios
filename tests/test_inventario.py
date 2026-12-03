@@ -3,19 +3,26 @@
 No cambian el comportamiento: fijan lo que la app ya hace para poder marcar los RF como [x].
 """
 
+import pytest
 from fastapi.testclient import TestClient
 
-from app.config import CATEGORIAS
 from app.main import app
 from app.seed import PRODUCTOS_INICIALES
 
-PRODUCTO_NUEVO = {
-    "nombre": "Termómetro Digital",
-    "categoria": "Accesorios",
-    "descripcion": "Termómetro con sonda sumergible.",
-    "precio": 45_000,
-    "stock": 10,
-}
+
+def id_categoria(client, nombre: str) -> int:
+    return next(c["id"] for c in client.get("/api/categorias").json() if c["nombre"] == nombre)
+
+
+@pytest.fixture
+def producto_nuevo(client) -> dict:
+    return {
+        "nombre": "Termómetro Digital",
+        "categoria_id": id_categoria(client, "Accesorios"),
+        "descripcion": "Termómetro con sonda sumergible.",
+        "precio": 45_000,
+        "stock": 10,
+    }
 
 
 def producto_por_nombre(client, nombre: str) -> dict:
@@ -36,7 +43,8 @@ def test_listar_categorias(client):
     resp = client.get("/api/categorias")
 
     assert resp.status_code == 200
-    assert resp.json() == CATEGORIAS
+    nombres = {c["nombre"] for c in resp.json()}
+    assert {p["categoria"] for p in PRODUCTOS_INICIALES} <= nombres
 
 
 def test_busqueda_en_nombre_y_descripcion(client):
@@ -52,28 +60,29 @@ def test_busqueda_en_nombre_y_descripcion(client):
 # ---------- RF-3 · Crear producto ----------
 
 
-def test_crear_producto(client):
-    resp = client.post("/api/productos", json=PRODUCTO_NUEVO)
+def test_crear_producto(client, producto_nuevo):
+    resp = client.post("/api/productos", json=producto_nuevo)
 
     assert resp.status_code == 201
     creado = resp.json()
     assert creado["id"] > 0
-    assert {k: creado[k] for k in PRODUCTO_NUEVO} == PRODUCTO_NUEVO
+    assert {k: creado[k] for k in producto_nuevo} == producto_nuevo
+    assert creado["categoria"] == "Accesorios"
     assert creado["imagen_url"].startswith("https://placehold.co/")
     assert producto_por_nombre(client, "Termómetro Digital")["id"] == creado["id"]
 
 
-def test_crear_producto_con_nombre_repetido_da_409(client):
-    resp = client.post("/api/productos", json={**PRODUCTO_NUEVO, "nombre": "Seachem Prime 250 ml"})
+def test_crear_producto_con_nombre_repetido_da_409(client, producto_nuevo):
+    resp = client.post("/api/productos", json={**producto_nuevo, "nombre": "Seachem Prime 250 ml"})
 
     assert resp.status_code == 409
 
 
-def test_crear_producto_invalido_da_422(client):
+def test_crear_producto_invalido_da_422(client, producto_nuevo):
     for invalido in (
-        {**PRODUCTO_NUEVO, "precio": 0},
-        {**PRODUCTO_NUEVO, "stock": -1},
-        {**PRODUCTO_NUEVO, "categoria": "Inexistente"},
+        {**producto_nuevo, "precio": 0},
+        {**producto_nuevo, "stock": -1},
+        {**producto_nuevo, "categoria_id": 99999},
     ):
         assert client.post("/api/productos", json=invalido).status_code == 422
 
@@ -108,16 +117,16 @@ def test_editar_producto_con_nombre_repetido_da_409(client):
 # ---------- RF-5 · Token de administración ----------
 
 
-def test_admin_exige_token_si_esta_configurado(client, monkeypatch):
+def test_admin_exige_token_si_esta_configurado(client, monkeypatch, producto_nuevo):
     monkeypatch.setattr("app.main.ADMIN_TOKEN", "token-de-prueba")
     prime = producto_por_nombre(client, "Seachem Prime 250 ml")
 
-    sin_token = client.post("/api/productos", json=PRODUCTO_NUEVO)
+    sin_token = client.post("/api/productos", json=producto_nuevo)
     token_malo = client.patch(
         f"/api/productos/{prime['id']}", json={"stock": 1}, headers={"X-Admin-Token": "otro"}
     )
     con_token = client.post(
-        "/api/productos", json=PRODUCTO_NUEVO, headers={"X-Admin-Token": "token-de-prueba"}
+        "/api/productos", json=producto_nuevo, headers={"X-Admin-Token": "token-de-prueba"}
     )
 
     assert sin_token.status_code == 401

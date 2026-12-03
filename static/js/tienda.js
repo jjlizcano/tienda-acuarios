@@ -1,9 +1,15 @@
 "use strict";
 
 const CLAVE_CARRITO = "acuarios.carrito";
+// Iconos de las 5 categorías base; las demás (sembradas o creadas desde /admin) usan el genérico.
 const ICONOS = {
   "Iluminación": "💡", "Filtros": "🌀", "Sustratos": "🪨", "Acondicionadores": "💧", "Accesorios": "🧰",
 };
+const ICONO_POR_DEFECTO = "🐟";
+
+function iconoCategoria(nombre) {
+  return ICONOS[nombre] ?? ICONO_POR_DEFECTO;
+}
 
 const estado = {
   categoria: "",
@@ -124,12 +130,12 @@ function abrirCarrito(abrir) {
 // ---------- Catálogo ----------
 
 async function cargarCategorias() {
-  const categorias = await api("/api/categorias");
+  const categorias = await api("/api/categorias"); // [{id, nombre}]
   const nav = $("categorias");
-  nav.innerHTML = ["", ...categorias].map((c) => `
-    <button type="button" data-categoria="${escaparHTML(c)}"
+  nav.innerHTML = ["", ...categorias.map((c) => c.nombre)].map((nombre) => `
+    <button type="button" data-categoria="${escaparHTML(nombre)}"
       class="chip shrink-0 rounded-full border px-4 py-1.5 text-sm font-medium transition">
-      ${c ? `${ICONOS[c] ?? ""} ${escaparHTML(c)}` : "Todos"}
+      ${nombre ? `${iconoCategoria(nombre)} ${escaparHTML(nombre)}` : "Todos"}
     </button>`).join("");
   marcarCategoriaActiva();
 }
@@ -177,7 +183,7 @@ function renderCatalogo() {
         <img src="${escaparHTML(p.imagen_url)}" alt="${escaparHTML(p.nombre)}" loading="lazy"
           class="size-full object-cover transition duration-500 group-hover:scale-105">
         <span class="absolute left-3 top-3 rounded-full bg-slate-950/80 px-2.5 py-1 text-xs font-medium text-cyan-200 backdrop-blur">
-          ${ICONOS[p.categoria] ?? ""} ${escaparHTML(p.categoria)}
+          ${iconoCategoria(p.categoria)} ${escaparHTML(p.categoria)}
         </span>
       </div>
       <div class="flex flex-1 flex-col p-4">

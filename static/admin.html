@@ -56,7 +56,7 @@
         </label>
         <label class="block">
           <span class="mb-1 block text-xs font-medium text-slate-400">Categoría</span>
-          <select name="categoria" id="select-categoria" required class="campo"></select>
+          <select name="categoria_id" id="select-categoria" required class="campo"></select>
         </label>
         <label class="block sm:col-span-2">
           <span class="mb-1 block text-xs font-medium text-slate-400">Descripción corta</span>
@@ -77,6 +77,20 @@
         <div class="sm:col-span-2">
           <button type="submit" class="rounded-lg bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-cyan-400">Crear producto</button>
         </div>
+      </form>
+    </section>
+
+    <!-- Categorías -->
+    <section class="rounded-xl border border-slate-800 bg-slate-900/50 p-5">
+      <h2 class="text-base font-semibold text-white">Categorías</h2>
+      <p class="mb-4 mt-1 text-xs text-slate-400">Una categoría solo se puede eliminar si no tiene productos, tampoco inactivos: muévelos antes a otra categoría desde el inventario.</p>
+      <ul id="lista-categorias" class="divide-y divide-slate-800"></ul>
+      <form id="form-categoria" class="mt-4 flex flex-wrap items-end gap-3">
+        <label class="block">
+          <span class="mb-1 block text-xs font-medium text-slate-400">Nueva categoría</span>
+          <input name="nombre" required minlength="2" maxlength="40" class="campo w-64">
+        </label>
+        <button type="submit" class="rounded-lg bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-cyan-400">Crear categoría</button>
       </form>
     </section>
   </main>

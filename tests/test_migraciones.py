@@ -1,5 +1,6 @@
 """Migraciones de Alembic: BD nueva, BD creada antes de Alembic y coherencia con los modelos."""
 
+from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
@@ -35,14 +36,15 @@ def test_migraciones_coinciden_con_los_modelos(client):
 
 
 def test_bd_creada_sin_alembic_se_migra_sin_perder_datos(bd_vacia):
-    # Simula una BD de producción creada con create_all antes de introducir Alembic.
-    Base.metadata.create_all(engine)
-    with SessionLocal() as db:
-        db.add(Producto(
-            nombre="Producto existente", categoria="Filtros", descripcion="Ya estaba en la BD.",
-            precio=10_000, stock=3, imagen_url="https://example.com/x.png",
-        ))
-        db.commit()
+    # Simula una BD de producción creada con create_all antes de introducir Alembic: el esquema
+    # de 0001 (idéntico al que creaba create_all) sin la tabla alembic_version.
+    command.upgrade(configuracion_alembic(), "0001")
+    with engine.begin() as conn:
+        conn.exec_driver_sql("DROP TABLE alembic_version")
+        conn.exec_driver_sql(
+            "INSERT INTO productos (nombre, categoria, descripcion, precio, stock, imagen_url) "
+            "VALUES ('Producto existente', 'Filtros', 'Ya estaba en la BD.', 10000, 3, 'https://example.com/x.png')"
+        )
     assert version_actual() is None
 
     migrar_bd()
@@ -50,7 +52,8 @@ def test_bd_creada_sin_alembic_se_migra_sin_perder_datos(bd_vacia):
     assert version_actual() == version_head()
     with SessionLocal() as db:
         assert db.scalar(select(func.count()).select_from(Producto)) == 1
-        assert db.scalar(select(Producto.stock).where(Producto.nombre == "Producto existente")) == 3
+        producto = db.scalar(select(Producto).where(Producto.nombre == "Producto existente"))
+        assert (producto.stock, producto.categoria.nombre, producto.activo) == (3, "Filtros", True)
 
 
 def test_migrar_dos_veces_no_falla(client):

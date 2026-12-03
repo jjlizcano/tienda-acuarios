@@ -13,4 +13,4 @@ WHATSAPP_NUMBER = "".join(ch for ch in os.getenv("WHATSAPP_NUMBER", "") if ch.is
 # Si se define, los endpoints de administración exigen el header X-Admin-Token.
 ADMIN_TOKEN = os.getenv("ADMIN_TOKEN", "")
 
-CATEGORIAS = ["Iluminación", "Filtros", "Sustratos", "Acondicionadores", "Accesorios"]
+# Las categorías viven en la tabla `categorias` (RF-11); la migración 0003 siembra las iniciales.
