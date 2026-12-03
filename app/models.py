@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Integer, String
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Integer, String, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .database import Base
@@ -20,6 +20,8 @@ class Producto(Base):
     precio: Mapped[int] = mapped_column(Integer)  # COP, sin decimales
     stock: Mapped[int] = mapped_column(Integer, default=0)
     imagen_url: Mapped[str] = mapped_column(String(500))
+    # Borrado lógico (RF-10): los inactivos no salen en la tienda, pero conservan su historial.
+    activo: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
 
 
 class Pedido(Base):
