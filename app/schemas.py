@@ -22,6 +22,7 @@ class ProductoOut(BaseModel):
     precio: int
     stock: int
     imagen_url: str
+    activo: bool
 
 
 class ProductoCrear(BaseModel):
@@ -46,6 +47,7 @@ class ProductoActualizar(BaseModel):
     precio: int | None = Field(default=None, gt=0, le=1_000_000_000)
     stock: int | None = Field(default=None, ge=0, le=100_000)
     imagen_url: str | None = Field(default=None, max_length=500)
+    activo: bool | None = None  # True reactiva un producto eliminado (RF-10)
 
     _categoria = field_validator("categoria")(_validar_categoria)
 

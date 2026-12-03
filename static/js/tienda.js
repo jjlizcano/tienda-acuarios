@@ -54,13 +54,20 @@ function cambiarCantidad(id, delta) {
   guardarCarrito();
 }
 
-/** Actualiza precio/stock de los ítems del carrito con los datos más recientes del catálogo. */
-function sincronizarCarrito(productos) {
-  for (const p of productos) {
-    const item = estado.carrito[p.id];
-    if (!item) continue;
+/**
+ * Actualiza precio/stock de los ítems del carrito con los datos más recientes del catálogo.
+ * Con el catálogo completo (sin filtros), quita los productos que ya no están a la venta.
+ */
+function sincronizarCarrito(productos, catalogoCompleto) {
+  const vigentes = new Map(productos.map((p) => [String(p.id), p]));
+  for (const [id, item] of Object.entries(estado.carrito)) {
+    const p = vigentes.get(id);
+    if (!p) {
+      if (catalogoCompleto) delete estado.carrito[id];
+      continue;
+    }
     Object.assign(item, p, { cantidad: Math.min(item.cantidad, p.stock) });
-    if (item.cantidad <= 0) delete estado.carrito[p.id];
+    if (item.cantidad <= 0) delete estado.carrito[id];
   }
   guardarCarrito();
 }
@@ -149,7 +156,7 @@ async function cargarProductos() {
     const productos = await api(`/api/productos?${params}`);
     if (id !== peticionActual) return; // llegó una respuesta más nueva
     estado.productos = productos;
-    sincronizarCarrito(productos);
+    sincronizarCarrito(productos, !estado.categoria && !estado.busqueda);
     renderCatalogo();
   } catch (err) {
     $("estado").textContent = `No se pudo cargar el catálogo: ${err.message}`;
