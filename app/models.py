@@ -15,6 +15,15 @@ class Categoria(Base):
     nombre: Mapped[str] = mapped_column(String(40), unique=True)
 
 
+class Configuracion(Base):
+    """Ajustes de la tienda editables desde /admin, como clave-valor (RF-14)."""
+
+    __tablename__ = "configuracion"
+
+    clave: Mapped[str] = mapped_column(String(50), primary_key=True)
+    valor: Mapped[str] = mapped_column(String(200))
+
+
 class Producto(Base):
     __tablename__ = "productos"
     __table_args__ = (
