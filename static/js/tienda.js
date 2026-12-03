@@ -179,15 +179,17 @@ function renderCatalogo() {
     const agotado = p.stock <= 0;
     return `
     <article class="group flex flex-col overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/60 shadow-lg shadow-black/20 transition hover:-translate-y-0.5 hover:border-cyan-700/60 hover:shadow-cyan-900/20">
-      <div class="relative aspect-[3/2] overflow-hidden bg-slate-800">
+      <a href="/producto/${p.id}" data-detalle="${p.id}" class="relative block aspect-[3/2] overflow-hidden bg-slate-800">
         <img src="${escaparHTML(p.imagen_url)}" alt="${escaparHTML(p.nombre)}" loading="lazy"
           class="size-full object-cover transition duration-500 group-hover:scale-105">
         <span class="absolute left-3 top-3 rounded-full bg-slate-950/80 px-2.5 py-1 text-xs font-medium text-cyan-200 backdrop-blur">
           ${iconoCategoria(p.categoria)} ${escaparHTML(p.categoria)}
         </span>
-      </div>
+      </a>
       <div class="flex flex-1 flex-col p-4">
-        <h3 class="font-semibold leading-snug text-white">${escaparHTML(p.nombre)}</h3>
+        <h3 class="font-semibold leading-snug text-white">
+          <a href="/producto/${p.id}" data-detalle="${p.id}" class="hover:text-cyan-300">${escaparHTML(p.nombre)}</a>
+        </h3>
         <p class="mt-1 line-clamp-3 flex-1 text-sm text-slate-400">${escaparHTML(p.descripcion)}</p>
         <div class="mt-4 flex items-end justify-between gap-2">
           <div>
@@ -204,6 +206,130 @@ function renderCatalogo() {
       </div>
     </article>`;
   }).join("");
+}
+
+// ---------- Detalle de producto (RF-13) ----------
+
+const RUTA_PRODUCTO = /^\/producto\/(\d+)\/?$/;
+const TITULO_TIENDA = "Arrecife · Tienda de Acuariofilia";
+let productoEnDetalle = null;
+
+function idProductoEnRuta() {
+  const coincidencia = location.pathname.match(RUTA_PRODUCTO);
+  return coincidencia ? Number(coincidencia[1]) : null;
+}
+
+function urlProducto(id) {
+  return `${location.origin}/producto/${id}`;
+}
+
+function detalleAbierto() {
+  return !$("detalle").classList.contains("hidden");
+}
+
+/** Abre el detalle; desde el catálogo añade /producto/<id> al historial ("Atrás" lo cierra). */
+async function abrirDetalle(id, desdeCatalogo = false) {
+  let producto;
+  try {
+    producto = await api(`/api/productos/${id}`); // stock y precio al día
+  } catch (err) {
+    mostrarToast(`Producto no disponible: ${err.message}`, "error");
+    if (idProductoEnRuta() !== null) history.replaceState(null, "", "/");
+    ocultarDetalle();
+    return;
+  }
+  if (desdeCatalogo) history.pushState({ detalle: id }, "", `/producto/${id}`);
+  productoEnDetalle = producto;
+  renderDetalle();
+  document.title = `${producto.nombre} · Arrecife`;
+  $("detalle").classList.replace("hidden", "flex");
+  document.body.classList.add("overflow-hidden");
+  $("detalle-contenido").querySelector("[data-cerrar-detalle]").focus();
+}
+
+function ocultarDetalle() {
+  productoEnDetalle = null;
+  document.title = TITULO_TIENDA;
+  $("detalle").classList.replace("flex", "hidden");
+  const carritoAbierto = !$("carrito").classList.contains("translate-x-full");
+  if (!carritoAbierto) document.body.classList.remove("overflow-hidden");
+}
+
+/** Cerrar vuelve a "/": si el detalle se abrió desde el catálogo, deshace su entrada del historial. */
+function cerrarDetalle() {
+  if (history.state?.detalle) {
+    history.back(); // el evento popstate lo oculta
+    return;
+  }
+  if (idProductoEnRuta() !== null) history.replaceState(null, "", "/");
+  ocultarDetalle();
+}
+
+function renderDetalle() {
+  const p = productoEnDetalle;
+  const agotado = p.stock <= 0;
+  const url = urlProducto(p.id);
+  const whatsapp = `https://wa.me/?text=${encodeURIComponent(`${p.nombre} · ${cop(p.precio)}\n${url}`)}`;
+  $("detalle-contenido").innerHTML = `
+    <button type="button" data-cerrar-detalle aria-label="Cerrar detalle"
+      class="absolute right-3 top-3 z-10 rounded-full bg-slate-950/80 p-2 text-slate-300 backdrop-blur hover:bg-slate-800 hover:text-white">
+      <svg class="size-5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z"/></svg>
+    </button>
+    <div class="grid sm:grid-cols-2">
+      <div class="aspect-square bg-slate-800 sm:aspect-auto sm:min-h-full">
+        <img src="${escaparHTML(p.imagen_url)}" alt="${escaparHTML(p.nombre)}" class="size-full object-cover">
+      </div>
+      <div class="flex flex-col gap-3 p-5 sm:p-6">
+        <span class="w-fit rounded-full border border-cyan-900/60 px-2.5 py-1 text-xs font-medium text-cyan-200">
+          ${iconoCategoria(p.categoria)} ${escaparHTML(p.categoria)}
+        </span>
+        <h2 id="detalle-nombre" class="text-2xl font-bold leading-tight text-white">${escaparHTML(p.nombre)}</h2>
+        <p class="whitespace-pre-line text-sm text-slate-300">${escaparHTML(p.descripcion)}</p>
+        <div class="mt-auto pt-2">
+          <p class="text-2xl font-bold text-cyan-300 tabular-nums">${cop(p.precio)}</p>
+          <p class="text-sm ${agotado ? "text-rose-400" : p.stock <= 5 ? "text-amber-400" : "text-slate-500"}">
+            ${agotado ? "Agotado" : `${p.stock} disponibles`}
+          </p>
+        </div>
+        <button type="button" data-agregar-detalle ${agotado ? "disabled" : ""}
+          class="rounded-xl bg-cyan-500 px-4 py-3 font-semibold text-slate-950 transition hover:bg-cyan-400 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400">
+          ${agotado ? "Agotado" : "Agregar al carrito"}
+        </button>
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" data-compartir
+            class="rounded-xl border border-slate-700 px-3 py-2 text-sm font-medium text-slate-200 hover:border-cyan-500 hover:text-cyan-200">
+            Compartir
+          </button>
+          <a href="${escaparHTML(whatsapp)}" target="_blank" rel="noopener"
+            class="rounded-xl border border-emerald-700/60 px-3 py-2 text-center text-sm font-medium text-emerald-300 hover:bg-emerald-500 hover:text-slate-950">
+            Enviar por WhatsApp
+          </a>
+        </div>
+        <button type="button" data-ver-carrito class="text-sm text-slate-400 underline-offset-4 hover:text-cyan-300 hover:underline">
+          Ver carrito
+        </button>
+      </div>
+    </div>`;
+}
+
+/** En el celular abre el menú nativo de compartir; si no existe, copia el enlace. */
+async function compartirProducto() {
+  const p = productoEnDetalle;
+  const url = urlProducto(p.id);
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: p.nombre, text: `${p.nombre} · ${cop(p.precio)}`, url });
+    } catch (err) {
+      if (err.name !== "AbortError") mostrarToast(`No se pudo compartir: ${err.message}`, "error");
+    }
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    mostrarToast("Enlace del producto copiado");
+  } catch {
+    window.prompt("Copia el enlace del producto:", url);
+  }
 }
 
 // ---------- Pedido ----------
@@ -271,6 +397,13 @@ $("categorias").addEventListener("click", (e) => {
 });
 
 $("catalogo").addEventListener("click", (e) => {
+  const enlace = e.target.closest("[data-detalle]");
+  // Ctrl/Cmd/Shift + clic abren /producto/<id> en otra pestaña, como un enlace normal.
+  if (enlace && e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+    e.preventDefault();
+    abrirDetalle(Number(enlace.dataset.detalle), true);
+    return;
+  }
   const boton = e.target.closest("[data-agregar]");
   if (!boton) return;
   const producto = estado.productos.find((p) => p.id === Number(boton.dataset.agregar));
@@ -286,9 +419,32 @@ $("items-carrito").addEventListener("click", (e) => {
 $("abrir-carrito").addEventListener("click", () => abrirCarrito(true));
 $("cerrar-carrito").addEventListener("click", () => abrirCarrito(false));
 $("overlay").addEventListener("click", () => abrirCarrito(false));
-document.addEventListener("keydown", (e) => e.key === "Escape" && abrirCarrito(false));
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  const carritoAbierto = !$("carrito").classList.contains("translate-x-full");
+  if (!carritoAbierto && detalleAbierto()) cerrarDetalle();
+  else abrirCarrito(false);
+});
 $("form-pedido").addEventListener("submit", finalizarPedido);
+
+$("detalle").addEventListener("click", (e) => {
+  if (e.target === e.currentTarget || e.target.closest("[data-cerrar-detalle]")) return cerrarDetalle();
+  if (e.target.closest("[data-agregar-detalle]")) return agregarAlCarrito(productoEnDetalle);
+  if (e.target.closest("[data-compartir]")) return compartirProducto();
+  if (e.target.closest("[data-ver-carrito]")) {
+    cerrarDetalle();
+    abrirCarrito(true);
+  }
+});
+
+// "Atrás" y "Adelante" abren o cierran el detalle según la URL.
+window.addEventListener("popstate", () => {
+  const id = idProductoEnRuta();
+  if (id !== null) abrirDetalle(id);
+  else ocultarDetalle();
+});
 
 renderCarrito();
 cargarCategorias().catch(() => {});
 cargarProductos();
+if (idProductoEnRuta() !== null) abrirDetalle(idProductoEnRuta());
