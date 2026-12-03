@@ -74,7 +74,7 @@ Funcionalidad de interfaz que ya existe en `static/` pero aún no tiene test ni 
   - CA8: la migración de Alembic añade la columna con valor `true` para los productos existentes, sin perder datos de una BD ya en uso.
 
 - [ ] **RF-11 · Categorías dinámicas** — tabla `categorias` con CRUD en /admin
-  - CA1: `GET /api/categorias` devuelve las categorías de la BD (`id` y `nombre`), ordenadas por nombre.
+  - CA1: `GET /api/categorias` devuelve las categorías de la BD como objetos `{id, nombre}`, ordenadas por nombre. Cambia el formato actual (lista de textos): `tienda.js` y `admin.js` se adaptan en el mismo PR.
   - CA2: `POST /api/categorias` (admin) → 201; nombre vacío → 422; nombre ya existente → 409.
   - CA3: `PATCH /api/categorias/{id}` (admin) renombra → 200, y los productos de esa categoría muestran el nombre nuevo; id inexistente → 404; nombre ya existente → 409.
   - CA4: `DELETE /api/categorias/{id}` (admin) → 204 si no tiene productos; si tiene productos, **activos o inactivos**, → 409; id inexistente → 404.
@@ -83,7 +83,7 @@ Funcionalidad de interfaz que ya existe en `static/` pero aún no tiene test ni 
   - CA7: `GET /api/productos?categoria=X` sigue filtrando por categoría.
   - CA8: la semilla inicial crea 11 categorías: Iluminación, Filtros, Sustratos, Acondicionadores, Accesorios, Alimentos, Peces, Plantas naturales, Urnas y Acuarios, Calefacción y Aireación, y Medicamentos y Tests.
   - CA9: la migración de Alembic crea la tabla, siembra las categorías y enlaza los productos existentes con la suya, sin perder datos de una BD ya en uso.
-  - CA10: `/admin` tiene una sección de categorías para crear, renombrar y eliminar (con confirmación), y la tienda muestra en sus chips las categorías de la BD (las nuevas con un icono por defecto).
+  - CA10: `/admin` tiene una sección de categorías para crear, renombrar y eliminar (con confirmación), y la tienda muestra en sus chips las categorías de la BD. Las 5 categorías base conservan su icono actual; las demás (sembradas o creadas desde `/admin`) usan un icono por defecto.
 
 ## Descartados
 
