@@ -79,10 +79,13 @@ def pagina_admin() -> FileResponse:
 PAGINA_NO_ENCONTRADO = """<!doctype html>
 <html lang="es">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Producto no disponible · Arrecife</title></head>
-<body style="font-family:system-ui,sans-serif;background:#020617;color:#e2e8f0;display:grid;place-items:center;min-height:100vh;margin:0;text-align:center">
-<main><p style="font-size:3rem;margin:0">🫧</p><h1>Este producto ya no está disponible</h1>
-<p><a href="/" style="color:#22d3ee">Ver la tienda</a></p></main>
+<title>Producto no disponible · Arrecife</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@700;800&display=swap">
+<link rel="stylesheet" href="/static/css/tokens.css">
+<link rel="stylesheet" href="/static/css/app.css"></head>
+<body class="pagina-aviso">
+<main class="panel"><p class="marca">Arrecife</p><h1>Este producto ya no está disponible</h1>
+<a href="/" class="btn btn-primario">Ver la tienda</a></main>
 </body>
 </html>"""
 

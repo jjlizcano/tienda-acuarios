@@ -1,0 +1,45 @@
+/* Variables del sistema visual (RF-15). Se enlaza antes que app.css. */
+
+/* Fija el orden de capas antes de que Tailwind (CDN) inyecte sus estilos:
+   los componentes de app.css ganan al reset y pierden ante las utilidades. */
+@layer theme, base, components, utilities;
+
+:root {
+  /* Color */
+  --color-fondo: #F8FAFC;
+  --color-superficie: #FFFFFF;
+  --color-borde: #E2E8F0;
+  --color-borde-fuerte: #CBD5E1;
+  --color-texto: #0F172A;
+  --color-texto-2: #475569;
+  --color-acento: #0369A1;
+  --color-acento-hover: #075985;
+  --color-disponible: #0F766E;
+  --color-peligro: #B91C1C;
+  --color-velo: rgb(15 23 42 / 0.45);
+
+  /* Tipografía */
+  --fuente-titulos: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --fuente-texto: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --texto-xs: 0.75rem;
+  --texto-sm: 0.875rem;
+  --texto-md: 1rem;
+  --texto-lg: 1.25rem;
+  --texto-xl: 1.5rem;
+
+  /* Espaciado */
+  --esp-1: 0.25rem;
+  --esp-2: 0.5rem;
+  --esp-3: 0.75rem;
+  --esp-4: 1rem;
+  --esp-6: 1.5rem;
+  --esp-8: 2rem;
+
+  /* Radios, bordes y sombra */
+  --radio-sm: 6px;
+  --radio-md: 10px;
+  --radio-lg: 14px;
+  --radio-full: 999px;
+  --borde: 1px solid var(--color-borde);
+  --sombra-flotante: 0 8px 24px rgb(15 23 42 / 0.08); /* solo drawer, detalle y toast */
+}

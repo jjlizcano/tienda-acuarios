@@ -21,10 +21,35 @@ function adminApi(url, opciones = {}) {
   });
 }
 
-const CAMPO_TABLA =
-  "w-32 rounded-md border border-slate-700 bg-slate-950 px-2 py-1 text-sm tabular-nums focus:border-cyan-500 focus:outline-none";
+const CAMPO_TABLA = "campo campo-sm";
 
-const BOTON_TABLA = "rounded-md bg-slate-800 px-3 py-1.5 text-xs font-semibold";
+const BOTON_TABLA = "btn btn-sm";
+
+// ---------- Pestañas (RF-15) ----------
+
+const pestanas = [...document.querySelectorAll("[data-pestana]")];
+
+/** Los paneles solo se ocultan: sus formularios y tablas siguen en el documento. */
+function activarPestana(activa) {
+  for (const pestana of pestanas) {
+    const esActiva = pestana === activa;
+    pestana.setAttribute("aria-selected", String(esActiva));
+    pestana.tabIndex = esActiva ? 0 : -1;
+    $(pestana.dataset.pestana).hidden = !esActiva;
+  }
+}
+
+for (const [indice, pestana] of pestanas.entries()) {
+  pestana.addEventListener("click", () => activarPestana(pestana));
+  pestana.addEventListener("keydown", (e) => {
+    const paso = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (!paso) return;
+    e.preventDefault();
+    const siguiente = pestanas[(indice + paso + pestanas.length) % pestanas.length];
+    activarPestana(siguiente);
+    siguiente.focus();
+  });
+}
 
 function opcionesCategorias(seleccionada) {
   return estado.categorias
@@ -50,29 +75,29 @@ function renderSelectNuevo() {
 
 function renderInventario() {
   $("tabla").innerHTML = estado.productos.map((p) => `
-    <tr data-id="${p.id}" data-nombre="${escaparHTML(p.nombre)}" class="hover:bg-slate-900/50 ${p.activo ? "" : "opacity-60"}">
-      <td class="px-4 py-3">
+    <tr data-id="${p.id}" data-nombre="${escaparHTML(p.nombre)}">
+      <td>
         <div class="flex items-center gap-3">
           <label class="group relative shrink-0 cursor-pointer" title="Cambiar foto">
-            <img src="${escaparHTML(p.imagen_url)}" alt="" class="size-10 rounded-md object-cover bg-slate-800">
-            <span class="absolute inset-0 grid place-items-center rounded-md bg-slate-950/70 text-[10px] font-semibold text-cyan-300 opacity-0 group-hover:opacity-100">Foto</span>
+            <img src="${escaparHTML(p.imagen_url)}" alt="" class="miniatura w-14 max-w-none ${p.activo ? "" : "opacity-50"}">
+            <span class="velo absolute inset-0 grid place-items-center rounded-[6px] text-xs font-semibold text-white opacity-0 group-hover:opacity-100">Foto</span>
             <input type="file" data-foto accept="image/jpeg,image/png,image/webp" class="sr-only"
               aria-label="Cambiar foto de ${escaparHTML(p.nombre)}">
           </label>
-          <span class="font-medium text-white">${escaparHTML(p.nombre)}</span>
-          ${p.activo ? "" : '<span class="rounded-full border border-rose-700/60 px-2 py-0.5 text-xs text-rose-300">Inactivo</span>'}
+          <span class="min-w-40 font-semibold ${p.activo ? "" : "meta"}">${escaparHTML(p.nombre)}</span>
+          ${p.activo ? "" : '<span class="etiqueta agotado">Inactivo</span>'}
         </div>
       </td>
-      <td class="px-4 py-3">
+      <td>
         <select name="categoria_id" aria-label="Categoría de ${escaparHTML(p.nombre)}" class="${CAMPO_TABLA} w-44">${opcionesCategorias(p.categoria_id)}</select>
       </td>
-      <td class="px-4 py-3"><input name="precio" type="number" min="1" step="1" value="${p.precio}" class="${CAMPO_TABLA}"></td>
-      <td class="px-4 py-3"><input name="stock" type="number" min="0" step="1" value="${p.stock}" class="${CAMPO_TABLA} w-20"></td>
-      <td class="whitespace-nowrap px-4 py-3 text-right">
-        <button type="button" data-guardar class="${BOTON_TABLA} text-cyan-300 hover:bg-cyan-500 hover:text-slate-950">Guardar</button>
+      <td><input name="precio" type="number" min="1" step="1" value="${p.precio}" aria-label="Precio de ${escaparHTML(p.nombre)}" class="${CAMPO_TABLA} w-28"></td>
+      <td><input name="stock" type="number" min="0" step="1" value="${p.stock}" aria-label="Stock de ${escaparHTML(p.nombre)}" class="${CAMPO_TABLA} w-20"></td>
+      <td class="whitespace-nowrap text-right">
+        <button type="button" data-guardar class="${BOTON_TABLA} btn-secundario">Guardar</button>
         ${p.activo
-          ? `<button type="button" data-eliminar class="${BOTON_TABLA} text-rose-300 hover:bg-rose-600 hover:text-white">Eliminar</button>`
-          : `<button type="button" data-reactivar class="${BOTON_TABLA} text-emerald-300 hover:bg-emerald-500 hover:text-slate-950">Reactivar</button>`}
+          ? `<button type="button" data-eliminar class="${BOTON_TABLA} btn-peligro">Eliminar</button>`
+          : `<button type="button" data-reactivar class="${BOTON_TABLA} btn-secundario disponible">Reactivar</button>`}
       </td>
     </tr>`).join("");
 }
@@ -84,12 +109,14 @@ function renderCategorias() {
   $("lista-categorias").innerHTML = estado.categorias.map((c) => {
     const n = usos[c.id] ?? 0;
     return `
-    <li data-id="${c.id}" data-nombre="${escaparHTML(c.nombre)}" class="flex flex-wrap items-center gap-2 py-2">
+    <li data-id="${c.id}" data-nombre="${escaparHTML(c.nombre)}" class="flex flex-wrap items-center gap-2 py-3">
       <input name="nombre" required minlength="2" maxlength="40" value="${escaparHTML(c.nombre)}"
-        aria-label="Nombre de la categoría ${escaparHTML(c.nombre)}" class="${CAMPO_TABLA} w-56">
-      <span class="w-24 text-xs text-slate-500">${n} producto${n === 1 ? "" : "s"}</span>
-      <button type="button" data-renombrar class="${BOTON_TABLA} text-cyan-300 hover:bg-cyan-500 hover:text-slate-950">Renombrar</button>
-      <button type="button" data-eliminar-categoria class="${BOTON_TABLA} text-rose-300 hover:bg-rose-600 hover:text-white">Eliminar</button>
+        aria-label="Nombre de la categoría ${escaparHTML(c.nombre)}" class="${CAMPO_TABLA} w-full sm:w-64">
+      <span class="meta num text-xs">${n} producto${n === 1 ? "" : "s"}</span>
+      <div class="ml-auto flex gap-2">
+        <button type="button" data-renombrar class="${BOTON_TABLA} btn-secundario">Renombrar</button>
+        <button type="button" data-eliminar-categoria class="${BOTON_TABLA} btn-peligro">Eliminar</button>
+      </div>
     </li>`;
   }).join("");
 }
