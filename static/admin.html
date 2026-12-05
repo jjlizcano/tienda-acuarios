@@ -5,123 +5,130 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>Administración · Arrecife</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap">
+  <link rel="stylesheet" href="/static/css/tokens.css">
+  <link rel="stylesheet" href="/static/css/app.css">
   <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
 </head>
-<body class="min-h-full bg-slate-950 text-slate-200 antialiased">
-  <header class="border-b border-slate-800 bg-slate-900/60">
-    <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6">
-      <div class="flex items-center gap-2">
-        <span class="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-cyan-400 to-teal-600">🐠</span>
-        <h1 class="text-lg font-semibold text-white">Administración de productos</h1>
+<body class="min-h-full antialiased">
+  <header class="cabecera">
+    <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+      <div class="flex flex-wrap items-baseline gap-x-3">
+        <span class="marca">Arrecife</span>
+        <h1 class="meta text-sm font-semibold">Administración de productos</h1>
       </div>
-      <div class="flex items-center gap-3">
-        <label class="flex items-center gap-2 text-sm text-slate-400">
+      <div class="flex flex-wrap items-center gap-4">
+        <label class="meta flex items-center gap-2 text-sm">
           Token
-          <input id="token" type="password" placeholder="ADMIN_TOKEN (opcional)" autocomplete="off"
-            class="w-44 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm focus:border-cyan-500 focus:outline-none">
+          <input id="token" type="password" placeholder="ADMIN_TOKEN (opcional)" autocomplete="off" class="campo w-52">
         </label>
-        <a href="/" class="text-sm text-cyan-400 hover:text-cyan-300">← Ver tienda</a>
+        <a href="/" class="enlace text-sm">Ver tienda</a>
       </div>
     </div>
   </header>
 
-  <main class="mx-auto max-w-6xl space-y-8 px-4 py-8 sm:px-6">
+  <main class="mx-auto max-w-6xl px-4 pb-12 pt-2 sm:px-6">
+    <div class="pestanas mb-6" role="tablist" aria-label="Secciones de administración">
+      <button type="button" role="tab" id="pestana-inventario" class="pestana" data-pestana="panel-inventario" aria-controls="panel-inventario" aria-selected="true">Inventario</button>
+      <button type="button" role="tab" id="pestana-nuevo" class="pestana" data-pestana="panel-nuevo" aria-controls="panel-nuevo" aria-selected="false" tabindex="-1">Nuevo producto</button>
+      <button type="button" role="tab" id="pestana-categorias" class="pestana" data-pestana="panel-categorias" aria-controls="panel-categorias" aria-selected="false" tabindex="-1">Categorías</button>
+      <button type="button" role="tab" id="pestana-configuracion" class="pestana" data-pestana="panel-configuracion" aria-controls="panel-configuracion" aria-selected="false" tabindex="-1">Configuración</button>
+    </div>
+
     <!-- Inventario -->
-    <section>
-      <h2 class="text-base font-semibold text-white">Inventario</h2>
-      <p class="mb-3 mt-1 text-xs text-slate-400">Los productos eliminados quedan <span class="text-rose-300">inactivos</span>: no se ven en la tienda, los pedidos anteriores se conservan y puedes reactivarlos.</p>
-      <div class="overflow-x-auto rounded-xl border border-slate-800">
-        <table class="w-full min-w-[640px] text-left text-sm">
-          <thead class="bg-slate-900 text-xs uppercase tracking-wide text-slate-400">
-            <tr>
-              <th class="px-4 py-3 font-medium">Producto</th>
-              <th class="px-4 py-3 font-medium">Categoría</th>
-              <th class="px-4 py-3 font-medium">Precio (COP)</th>
-              <th class="px-4 py-3 font-medium">Stock</th>
-              <th class="px-4 py-3"><span class="sr-only">Acciones</span></th>
-            </tr>
-          </thead>
-          <tbody id="tabla" class="divide-y divide-slate-800"></tbody>
-        </table>
+    <section id="panel-inventario" role="tabpanel" aria-labelledby="pestana-inventario">
+      <h2 class="text-lg font-bold">Inventario</h2>
+      <p class="meta mb-4 mt-1 text-sm">Los productos eliminados quedan <span class="agotado font-semibold">inactivos</span>: no se ven en la tienda, los pedidos anteriores se conservan y puedes reactivarlos.</p>
+      <div class="panel overflow-hidden">
+        <div class="tabla-contenedor">
+          <table class="tabla min-w-[760px]">
+            <thead>
+              <tr>
+                <th>Producto</th>
+                <th>Categoría</th>
+                <th>Precio (COP)</th>
+                <th>Stock</th>
+                <th>Acciones</th>
+              </tr>
+            </thead>
+            <tbody id="tabla"></tbody>
+          </table>
+        </div>
       </div>
     </section>
 
     <!-- Nuevo producto -->
-    <section class="rounded-xl border border-slate-800 bg-slate-900/50 p-5">
-      <h2 class="mb-4 text-base font-semibold text-white">Agregar producto</h2>
+    <section id="panel-nuevo" role="tabpanel" aria-labelledby="pestana-nuevo" class="panel max-w-3xl p-5 sm:p-6" hidden>
+      <h2 class="mb-4 text-lg font-bold">Agregar producto</h2>
       <form id="form-nuevo" class="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <label class="block">
-          <span class="mb-1 block text-xs font-medium text-slate-400">Nombre</span>
+          <span class="etiqueta-campo">Nombre</span>
           <input name="nombre" required minlength="2" maxlength="120" class="campo">
         </label>
         <label class="block">
-          <span class="mb-1 block text-xs font-medium text-slate-400">Categoría</span>
+          <span class="etiqueta-campo">Categoría</span>
           <select name="categoria_id" id="select-categoria" required class="campo"></select>
         </label>
         <label class="block sm:col-span-2">
-          <span class="mb-1 block text-xs font-medium text-slate-400">Descripción corta</span>
+          <span class="etiqueta-campo">Descripción corta</span>
           <input name="descripcion" required maxlength="300" class="campo">
         </label>
         <label class="block">
-          <span class="mb-1 block text-xs font-medium text-slate-400">Precio (COP)</span>
+          <span class="etiqueta-campo">Precio (COP)</span>
           <input name="precio" type="number" required min="1" step="1" class="campo">
         </label>
         <label class="block">
-          <span class="mb-1 block text-xs font-medium text-slate-400">Stock</span>
+          <span class="etiqueta-campo">Stock</span>
           <input name="stock" type="number" required min="0" step="1" value="0" class="campo">
         </label>
-        <label class="block">
-          <span class="mb-1 block text-xs font-medium text-slate-400">Foto (JPG, PNG o WebP, máx. 8 MB; se convierte a WebP)</span>
-          <input name="foto" type="file" accept="image/jpeg,image/png,image/webp"
-            class="campo file:mr-3 file:rounded-md file:border-0 file:bg-slate-800 file:px-3 file:py-1 file:text-cyan-300">
+        <label class="block sm:col-span-2">
+          <span class="etiqueta-campo">Foto (JPG, PNG o WebP, máx. 8 MB; se convierte a WebP)</span>
+          <input name="foto" type="file" accept="image/jpeg,image/png,image/webp" class="campo">
         </label>
-        <label class="block">
-          <span class="mb-1 block text-xs font-medium text-slate-400">o URL de imagen (opcional; sin foto ni URL se genera un placeholder)</span>
+        <label class="block sm:col-span-2">
+          <span class="etiqueta-campo">o URL de imagen (opcional; sin foto ni URL se genera un placeholder)</span>
           <input name="imagen_url" type="url" maxlength="500" class="campo">
         </label>
-        <div class="sm:col-span-2">
-          <button type="submit" class="rounded-lg bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-cyan-400">Crear producto</button>
+        <div class="flex justify-end sm:col-span-2">
+          <button type="submit" class="btn btn-primario">Crear producto</button>
         </div>
       </form>
     </section>
 
     <!-- Categorías -->
-    <section class="rounded-xl border border-slate-800 bg-slate-900/50 p-5">
-      <h2 class="text-base font-semibold text-white">Categorías</h2>
-      <p class="mb-4 mt-1 text-xs text-slate-400">Una categoría solo se puede eliminar si no tiene productos, tampoco inactivos: muévelos antes a otra categoría desde el inventario.</p>
-      <ul id="lista-categorias" class="divide-y divide-slate-800"></ul>
-      <form id="form-categoria" class="mt-4 flex flex-wrap items-end gap-3">
-        <label class="block">
-          <span class="mb-1 block text-xs font-medium text-slate-400">Nueva categoría</span>
-          <input name="nombre" required minlength="2" maxlength="40" class="campo w-64">
+    <section id="panel-categorias" role="tabpanel" aria-labelledby="pestana-categorias" class="panel max-w-3xl p-5 sm:p-6" hidden>
+      <h2 class="text-lg font-bold">Categorías</h2>
+      <p class="meta mb-4 mt-1 text-sm">Una categoría solo se puede eliminar si no tiene productos, tampoco inactivos: muévelos antes a otra categoría desde el inventario.</p>
+      <form id="form-categoria" class="separado-abajo flex flex-wrap items-end gap-3 pb-4">
+        <label class="block min-w-0 flex-1">
+          <span class="etiqueta-campo">Nueva categoría</span>
+          <input name="nombre" required minlength="2" maxlength="40" class="campo">
         </label>
-        <button type="submit" class="rounded-lg bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-cyan-400">Crear categoría</button>
+        <button type="submit" class="btn btn-primario">Crear categoría</button>
       </form>
+      <ul id="lista-categorias" class="lista"></ul>
     </section>
 
     <!-- Configuración (RF-14) -->
-    <section class="rounded-xl border border-slate-800 bg-slate-900/50 p-5">
-      <h2 class="text-base font-semibold text-white">Configuración</h2>
-      <p class="mb-4 mt-1 text-xs text-slate-400">Número de WhatsApp de la tienda en formato internacional (código de país + número, p. ej. 57 300 000 0000). Se usa al finalizar pedidos y en "Preguntar por WhatsApp" del detalle de cada producto, desde el momento en que lo guardas.</p>
+    <section id="panel-configuracion" role="tabpanel" aria-labelledby="pestana-configuracion" class="panel max-w-3xl p-5 sm:p-6" hidden>
+      <h2 class="text-lg font-bold">Configuración</h2>
+      <p class="meta mb-4 mt-1 text-sm">Número de WhatsApp de la tienda en formato internacional (código de país + número, p. ej. 57 300 000 0000). Se usa al finalizar pedidos y en "Preguntar por WhatsApp" del detalle de cada producto, desde el momento en que lo guardas.</p>
       <form id="form-configuracion" class="flex flex-wrap items-end gap-3">
-        <label class="block">
-          <span class="mb-1 block text-xs font-medium text-slate-400">WhatsApp de la tienda</span>
+        <label class="block min-w-0 flex-1">
+          <span class="etiqueta-campo">WhatsApp de la tienda</span>
           <input name="whatsapp_numero" id="whatsapp-numero" type="tel" inputmode="tel" required maxlength="30"
-            pattern="[0-9 +\-]+" placeholder="573000000000" class="campo w-64">
+            pattern="[0-9 +\-]+" placeholder="573000000000" class="campo">
         </label>
-        <button type="submit" class="rounded-lg bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-cyan-400">Guardar número</button>
+        <button type="submit" class="btn btn-primario">Guardar número</button>
       </form>
     </section>
   </main>
 
   <div id="toast" role="status" aria-live="polite"
-    class="pointer-events-none fixed top-20 left-1/2 z-50 -translate-x-1/2 translate-y-4 rounded-xl border border-cyan-800/60 bg-slate-900 px-4 py-3 text-sm text-slate-100 opacity-0 shadow-xl transition duration-300"></div>
+    class="toast pointer-events-none fixed top-20 left-1/2 z-50 -translate-x-1/2 translate-y-4 border-cyan-800/60 opacity-0 transition duration-300"></div>
 
-  <style type="text/tailwindcss">
-    .campo {
-      @apply w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-cyan-500 focus:outline-none focus:ring-2 focus:ring-cyan-500/30;
-    }
-  </style>
   <script src="/static/js/comun.js"></script>
   <script src="/static/js/admin.js"></script>
 </body>
