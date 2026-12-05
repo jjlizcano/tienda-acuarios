@@ -95,28 +95,25 @@ function renderCarrito() {
   const lista = $("items-carrito");
   if (items.length === 0) {
     lista.innerHTML = `
-      <li class="flex flex-col items-center gap-2 py-16 text-center text-slate-500">
-        <span class="text-4xl">🫧</span>
-        <span>Tu carrito está vacío</span>
-      </li>`;
+      <li class="meta py-16 text-center text-sm">Tu carrito está vacío</li>`;
     return;
   }
   lista.innerHTML = items.map((i) => `
     <li class="flex gap-3 py-4">
-      <img src="${escaparHTML(i.imagen_url)}" alt="" class="size-16 shrink-0 rounded-lg object-cover bg-slate-800">
+      <img src="${escaparHTML(i.imagen_url)}" alt="" class="miniatura w-20 shrink-0 self-start">
       <div class="min-w-0 flex-1">
-        <p class="truncate text-sm font-medium text-white">${escaparHTML(i.nombre)}</p>
-        <p class="text-xs text-slate-400">${cop(i.precio)} c/u</p>
-        <div class="mt-2 flex items-center gap-2">
-          <button type="button" data-accion="restar" data-id="${i.id}" aria-label="Restar una unidad"
-            class="grid size-7 place-items-center rounded-md border border-slate-700 text-slate-300 hover:border-cyan-500 hover:text-cyan-300">−</button>
-          <span class="w-6 text-center text-sm font-semibold tabular-nums">${i.cantidad}</span>
-          <button type="button" data-accion="sumar" data-id="${i.id}" aria-label="Sumar una unidad"
-            class="grid size-7 place-items-center rounded-md border border-slate-700 text-slate-300 hover:border-cyan-500 hover:text-cyan-300 disabled:opacity-40"
-            ${i.cantidad >= i.stock ? "disabled" : ""}>+</button>
+        <p class="truncate text-sm font-semibold">${escaparHTML(i.nombre)}</p>
+        <p class="meta num text-xs">${cop(i.precio)} c/u</p>
+        <div class="mt-2 flex items-center justify-between gap-2">
+          <div class="cantidad">
+            <button type="button" data-accion="restar" data-id="${i.id}" aria-label="Restar una unidad">−</button>
+            <span>${i.cantidad}</span>
+            <button type="button" data-accion="sumar" data-id="${i.id}" aria-label="Sumar una unidad"
+              ${i.cantidad >= i.stock ? "disabled" : ""}>+</button>
+          </div>
+          <p class="precio text-sm">${cop(i.precio * i.cantidad)}</p>
         </div>
       </div>
-      <p class="shrink-0 text-sm font-semibold text-cyan-300 tabular-nums">${cop(i.precio * i.cantidad)}</p>
     </li>`).join("");
 }
 
@@ -134,8 +131,7 @@ async function cargarCategorias() {
   const categorias = await api("/api/categorias"); // [{id, nombre}]
   const nav = $("categorias");
   nav.innerHTML = ["", ...categorias.map((c) => c.nombre)].map((nombre) => `
-    <button type="button" data-categoria="${escaparHTML(nombre)}"
-      class="chip shrink-0 rounded-full border px-4 py-1.5 text-sm font-medium transition">
+    <button type="button" data-categoria="${escaparHTML(nombre)}" class="chip">
       ${nombre ? `${iconoCategoria(nombre)} ${escaparHTML(nombre)}` : "Todos"}
     </button>`).join("");
   marcarCategoriaActiva();
@@ -143,13 +139,7 @@ async function cargarCategorias() {
 
 function marcarCategoriaActiva() {
   for (const chip of document.querySelectorAll(".chip")) {
-    const activa = chip.dataset.categoria === estado.categoria;
-    chip.setAttribute("aria-pressed", String(activa));
-    chip.className = `chip shrink-0 rounded-full border px-4 py-1.5 text-sm font-medium transition ${
-      activa
-        ? "border-cyan-400 bg-cyan-400 text-slate-950"
-        : "border-slate-700 bg-slate-900/60 text-slate-300 hover:border-cyan-600 hover:text-cyan-200"
-    }`;
+    chip.setAttribute("aria-pressed", String(chip.dataset.categoria === estado.categoria));
   }
 }
 
@@ -179,28 +169,22 @@ function renderCatalogo() {
   $("catalogo").innerHTML = productos.map((p) => {
     const agotado = p.stock <= 0;
     return `
-    <article class="group flex flex-col overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/60 shadow-lg shadow-black/20 transition hover:-translate-y-0.5 hover:border-cyan-700/60 hover:shadow-cyan-900/20">
-      <a href="/producto/${p.id}" data-detalle="${p.id}" class="relative block aspect-[3/2] overflow-hidden bg-slate-800">
-        <img src="${escaparHTML(p.imagen_url)}" alt="${escaparHTML(p.nombre)}" loading="lazy"
-          class="size-full object-cover transition duration-500 group-hover:scale-105">
-        <span class="absolute left-3 top-3 rounded-full bg-slate-950/80 px-2.5 py-1 text-xs font-medium text-cyan-200 backdrop-blur">
-          ${iconoCategoria(p.categoria)} ${escaparHTML(p.categoria)}
-        </span>
+    <article class="tarjeta flex min-w-0 flex-col">
+      <a href="/producto/${p.id}" data-detalle="${p.id}" class="imagen-producto" tabindex="-1">
+        <img src="${escaparHTML(p.imagen_url)}" alt="${escaparHTML(p.nombre)}" loading="lazy">
       </a>
-      <div class="flex flex-1 flex-col p-4">
-        <h3 class="font-semibold leading-snug text-white">
-          <a href="/producto/${p.id}" data-detalle="${p.id}" class="hover:text-cyan-300">${escaparHTML(p.nombre)}</a>
+      <div class="flex flex-1 flex-col p-3 sm:p-4">
+        <p class="meta truncate text-xs">${escaparHTML(p.categoria)}</p>
+        <h3 class="mt-1 line-clamp-2 text-sm font-semibold leading-snug sm:text-base">
+          <a href="/producto/${p.id}" data-detalle="${p.id}" class="nombre-producto">${escaparHTML(p.nombre)}</a>
         </h3>
-        <p class="mt-1 line-clamp-3 flex-1 text-sm text-slate-400">${escaparHTML(p.descripcion)}</p>
-        <div class="mt-4 flex items-end justify-between gap-2">
-          <div>
-            <p class="text-lg font-bold text-cyan-300 tabular-nums">${cop(p.precio)}</p>
-            <p class="text-xs ${agotado ? "text-rose-400" : p.stock <= 5 ? "text-amber-400" : "text-slate-500"}">
-              ${agotado ? "Agotado" : `${p.stock} disponibles`}
-            </p>
-          </div>
-          <button type="button" data-agregar="${p.id}" ${agotado ? "disabled" : ""}
-            class="rounded-xl bg-cyan-500 px-3.5 py-2 text-sm font-semibold text-slate-950 transition hover:bg-cyan-400 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400">
+        <p class="meta mt-1 hidden text-sm sm:line-clamp-2">${escaparHTML(p.descripcion)}</p>
+        <div class="mt-auto pt-3">
+          <p class="precio text-base sm:text-lg">${cop(p.precio)}</p>
+          <p class="num text-xs ${agotado ? "agotado" : "disponible"}">
+            ${agotado ? "Agotado" : `${p.stock} disponibles`}
+          </p>
+          <button type="button" data-agregar="${p.id}" ${agotado ? "disabled" : ""} class="btn btn-primario mt-3 w-full">
             Agregar
           </button>
         </div>
@@ -283,43 +267,33 @@ function renderDetalle() {
   const agotado = p.stock <= 0;
   const whatsapp = urlWhatsappProducto(p);
   $("detalle-contenido").innerHTML = `
-    <button type="button" data-cerrar-detalle aria-label="Cerrar detalle"
-      class="absolute right-3 top-3 z-10 rounded-full bg-slate-950/80 p-2 text-slate-300 backdrop-blur hover:bg-slate-800 hover:text-white">
+    <button type="button" data-cerrar-detalle aria-label="Cerrar detalle" class="btn-icono cerrar-flotante absolute right-3 top-3 z-10">
       <svg class="size-5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z"/></svg>
     </button>
-    <div class="grid sm:grid-cols-2">
-      <div class="aspect-square bg-slate-800 sm:aspect-auto sm:min-h-full">
-        <img src="${escaparHTML(p.imagen_url)}" alt="${escaparHTML(p.nombre)}" class="size-full object-cover">
+    <div class="grid sm:grid-cols-2 sm:items-center">
+      <div class="imagen-producto sm:m-5 sm:mr-0 sm:rounded-[10px]">
+        <img src="${escaparHTML(p.imagen_url)}" alt="${escaparHTML(p.nombre)}">
       </div>
-      <div class="flex flex-col gap-3 p-5 sm:p-6">
-        <span class="w-fit rounded-full border border-cyan-900/60 px-2.5 py-1 text-xs font-medium text-cyan-200">
-          ${iconoCategoria(p.categoria)} ${escaparHTML(p.categoria)}
-        </span>
-        <h2 id="detalle-nombre" class="text-2xl font-bold leading-tight text-white">${escaparHTML(p.nombre)}</h2>
-        <p class="whitespace-pre-line text-sm text-slate-300">${escaparHTML(p.descripcion)}</p>
-        <div class="mt-auto pt-2">
-          <p class="text-2xl font-bold text-cyan-300 tabular-nums">${cop(p.precio)}</p>
-          <p class="text-sm ${agotado ? "text-rose-400" : p.stock <= 5 ? "text-amber-400" : "text-slate-500"}">
+      <div class="flex flex-col gap-3 p-5 sm:p-6 sm:pt-14">
+        <p class="meta text-xs">${escaparHTML(p.categoria)}</p>
+        <h2 id="detalle-nombre" class="text-2xl font-bold leading-tight">${escaparHTML(p.nombre)}</h2>
+        <p class="meta whitespace-pre-line text-sm">${escaparHTML(p.descripcion)}</p>
+        <div class="pt-2">
+          <p class="precio text-2xl">${cop(p.precio)}</p>
+          <p class="num text-sm ${agotado ? "agotado" : "disponible"}">
             ${agotado ? "Agotado" : `${p.stock} disponibles`}
           </p>
         </div>
-        <button type="button" data-agregar-detalle ${agotado ? "disabled" : ""}
-          class="rounded-xl bg-cyan-500 px-4 py-3 font-semibold text-slate-950 transition hover:bg-cyan-400 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400">
+        <button type="button" data-agregar-detalle ${agotado ? "disabled" : ""} class="btn btn-primario btn-lg">
           ${agotado ? "Agotado" : "Agregar al carrito"}
         </button>
         <div class="grid grid-cols-2 gap-2">
-          <button type="button" data-compartir
-            class="rounded-xl border border-slate-700 px-3 py-2 text-sm font-medium text-slate-200 hover:border-cyan-500 hover:text-cyan-200">
-            Compartir
-          </button>
-          <a href="${escaparHTML(whatsapp)}" target="_blank" rel="noopener"
-            class="rounded-xl border border-emerald-700/60 px-3 py-2 text-center text-sm font-medium text-emerald-300 hover:bg-emerald-500 hover:text-slate-950">
+          <button type="button" data-compartir class="btn btn-secundario">Compartir</button>
+          <a href="${escaparHTML(whatsapp)}" target="_blank" rel="noopener" class="btn btn-secundario">
             Preguntar por WhatsApp
           </a>
         </div>
-        <button type="button" data-ver-carrito class="text-sm text-slate-400 underline-offset-4 hover:text-cyan-300 hover:underline">
-          Ver carrito
-        </button>
+        <button type="button" data-ver-carrito class="enlace cursor-pointer text-sm">Ver carrito</button>
       </div>
     </div>`;
 }
