@@ -4,9 +4,9 @@ Estado: `[x]` implementado y verificado · `[ ]` pendiente o en curso · `~~tach
 
 Reglas (ver `AGENTS.md`, sección "Requerimientos"): todo requerimiento nuevo se registra aquí como `[ ]` con criterios de aceptación (CA) verificables **antes** de escribir código; se marca `[x]` solo cuando todos sus criterios tienen test o verificación y la suite está en verde, en el mismo PR. Los IDs no se reutilizan.
 
-Tests: `tests/test_api.py`, `tests/test_inventario.py` (fija el comportamiento existente al hacer el inventario), `tests/test_eliminar_producto.py`, `tests/test_categorias.py`, `tests/test_fotos.py`, `tests/test_detalle.py`, `tests/test_configuracion.py` y `tests/test_migraciones.py`.
+Tests: `tests/test_api.py`, `tests/test_inventario.py` (fija el comportamiento existente al hacer el inventario), `tests/test_eliminar_producto.py`, `tests/test_categorias.py`, `tests/test_fotos.py`, `tests/test_detalle.py`, `tests/test_configuracion.py`, `tests/test_diseno.py` y `tests/test_migraciones.py`.
 
-Verificación en navegador: los criterios de interfaz se recorrieron en el navegador de Orca con la app en una BD temporal y `ADMIN_TOKEN` definido. El detalle está en el PR de RF-11 (`feat/categorias`), que cubre RF-9, RF-10 CA7 y RF-11 CA10, en el de RF-12/RF-13 (`feat/fotos-y-detalle`) y en el de RF-14 (`feat/config-whatsapp`).
+Verificación en navegador: los criterios de interfaz se recorrieron en el navegador de Orca con la app en una BD temporal y `ADMIN_TOKEN` definido. El detalle está en el PR de RF-11 (`feat/categorias`), que cubre RF-9, RF-10 CA7 y RF-11 CA10, en el de RF-12/RF-13 (`feat/fotos-y-detalle`), en el de RF-14 (`feat/config-whatsapp`) y en el de RF-15 (`feat/rediseno-ui`).
 
 ## Implementados
 
@@ -113,6 +113,15 @@ Verificación en navegador: los criterios de interfaz se recorrieron en el naveg
   - CA7: el enlace de WhatsApp del detalle de producto usa el número de `/api/configuracion`: `https://wa.me/<numero>?text=<nombre, precio y url>`; sin número configurado, cae a `https://wa.me/?text=…`. *(`test_interfaz_de_whatsapp_en_tienda_y_admin`, `test_interfaz_de_detalle_en_la_tienda`; en el navegador: "Preguntar por WhatsApp" en `/producto/1` apunta a `https://wa.me/<número guardado>?text=Hola, me interesa: …` con el nombre, el precio y la URL)*
   - CA8: `/admin` tiene una sección "Configuración" que muestra el número actual y permite guardarlo; un error 422/401 se muestra en un toast. *(`test_interfaz_de_whatsapp_en_tienda_y_admin`; en el navegador: muestra el valor inicial de `WHATSAPP_NUMBER`; sin token → 401; "123" → toast "Número de WhatsApp inválido: usa entre 7 y 15 dígitos"; con letras lo frena el propio formulario; "+57 301 555-1234" se guarda como `573015551234`)*
   - CA9: la migración `0004` crea `configuracion` (`clave` PK, `valor` texto) sin tocar los datos existentes. *(`test_migracion_0004_crea_configuracion_sin_tocar_datos`, `test_migraciones_coinciden_con_los_modelos`)*
+
+- [x] **RF-15 · Rediseño visual de tienda y administración** — estética de comercio especializado, clara y sobria *(tests en `tests/test_diseno.py`)*
+  - CA1: `/` y `/admin` enlazan `static/css/tokens.css` y `static/css/app.css`, ambos responden 200, y las páginas no tienen `<style>` embebidos. *(`test_paginas_enlazan_las_hojas_de_estilo`, `test_hoja_inexistente_da_404`)*
+  - CA2: se aplican la paleta (fondo `#F8FAFC`, superficies `#FFFFFF` con borde `#E2E8F0`, texto `#0F172A` y `#475569`, disponible `#0F766E`, agotado/eliminar `#B91C1C`), un único color de acento (`#0369A1`, hover `#075985`) y las fuentes Plus Jakarta Sans e Inter, sin degradados ni brillos; precios, cantidades y totales usan `tabular-nums`. Los emojis quedan solo en los chips de categoría (RF-11 CA10); se quitan los decorativos (logo, carrito vacío y 404). *(`test_paleta_tipografia_y_cifras_tabulares`, `test_sin_emojis_decorativos_ni_colores_del_tema_anterior`)*
+  - CA3: la tienda tiene un header de una sola fila, una barra de categorías y el grid de productos sin hero, con 4 columnas en escritorio, 2 en tablet y móvil, e imágenes 4:3 (`object-fit: cover`). *(`test_tienda_sin_hero_con_grid_y_fotos_4_3`; en el navegador: 4 columnas en escritorio; a 390 px, 2 columnas, fotos 4:3, header de 64 px y sin desbordamiento horizontal)*
+  - CA4: el carrito lateral tiene los controles `-`/`+` alineados y el detalle sigue funcionando como en RF-13. *(`test_tienda_sin_hero_con_grid_y_fotos_4_3`, `test_interfaz_de_detalle_en_la_tienda`; en el navegador: carrito con −/+, cierre con X, fondo y Escape; detalle con Atrás, Adelante, X y Escape; pedido con error y pedido correcto)*
+  - CA5: `/admin` se organiza en pestañas (Inventario, Nuevo producto, Categorías, Configuración), con el encabezado de la tabla fijo y las acciones alineadas a la derecha. *(`test_admin_organizado_en_pestanas`; en el navegador: pestañas con clic y flechas, encabezado fijo al desplazar la tabla, guardar fila, subir foto, eliminar y reactivar, CRUD de categorías y número de WhatsApp)*
+  - CA6: la página 404 de producto (`app/main.py`) usa el mismo sistema visual. *(`test_pagina_de_producto_no_disponible_usa_el_sistema_visual`)*
+  - CA7: sin regresiones: la suite está en verde y los flujos se recorren en el navegador en escritorio y a 390 px. *(`uv run pytest`; recorrido en el navegador de Orca con BD temporal y `ADMIN_TOKEN`, en escritorio y a 390 px)*
 
 ## Pendientes
 
