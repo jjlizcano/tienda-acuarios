@@ -84,8 +84,8 @@
           <input name="stock" type="number" required min="0" step="1" value="0" class="campo">
         </label>
         <label class="block sm:col-span-2">
-          <span class="etiqueta-campo">Foto (JPG, PNG, WebP o AVIF, máx. 8 MB; se convierte a WebP)</span>
-          <input name="foto" type="file" accept="image/jpeg,image/png,image/webp,image/avif" class="campo">
+          <span class="etiqueta-campo">Foto (JPG, PNG, WebP o AVIF, máx. 8 MB; se convierte a WebP). Puedes elegir varias, hasta 10: la primera será la principal.</span>
+          <input name="foto" type="file" accept="image/jpeg,image/png,image/webp,image/avif" multiple class="campo">
         </label>
         <label class="block sm:col-span-2">
           <span class="etiqueta-campo">o URL de imagen (opcional; sin foto ni URL se genera un placeholder)</span>
@@ -125,6 +125,11 @@
       </form>
     </section>
   </main>
+
+  <!-- Galería de un producto (RF-18 CA4): se abre desde la miniatura de cada fila. -->
+  <dialog id="dialogo-fotos" class="dialogo dialogo-fotos" aria-labelledby="dialogo-fotos-titulo">
+    <div id="dialogo-fotos-contenido"></div>
+  </dialog>
 
   <div id="toast" role="status" aria-live="polite"
     class="toast pointer-events-none fixed top-20 left-1/2 z-50 -translate-x-1/2 translate-y-4 border-cyan-800/60 opacity-0 transition duration-300"></div>

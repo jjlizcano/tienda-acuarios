@@ -224,9 +224,53 @@
     border: var(--borde);
     border-radius: var(--radio-lg);
     overflow: hidden;
-    transition: border-color 0.15s;
+    transition: border-color 0.15s, transform 0.2s ease-out, box-shadow 0.2s ease-out;
   }
   .tarjeta:hover { border-color: var(--color-borde-fuerte); }
+  /* Solo con ratón (RF-18 CA1): en pantallas táctiles el :hover se quedaría pegado tras tocar.
+     transform no cambia el flujo, así que el grid no se mueve. */
+  @media (hover: hover) {
+    .tarjeta:hover { transform: scale(1.02); box-shadow: var(--sombra-tarjeta); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .tarjeta { transition: border-color 0.15s; }
+    .tarjeta:hover { transform: none; }
+  }
+
+  /* Galería del detalle (RF-18 CA5): flechas e indicador sobre la foto. */
+  .galeria { position: relative; }
+  .galeria-flecha {
+    position: absolute;
+    top: 50%;
+    display: grid;
+    place-items: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    border: var(--borde);
+    border-radius: var(--radio-full);
+    background: var(--color-superficie);
+    color: var(--color-texto);
+    transform: translateY(-50%);
+    cursor: pointer;
+    transition: border-color 0.15s, color 0.15s;
+  }
+  .galeria-flecha:hover { border-color: var(--color-texto-2); color: var(--color-acento); }
+  .galeria-flecha:focus-visible { outline: 2px solid var(--color-acento); outline-offset: 2px; }
+  .galeria-flecha[data-galeria="-1"] { left: var(--esp-2); }
+  .galeria-flecha[data-galeria="1"] { right: var(--esp-2); }
+  .galeria-indicador {
+    position: absolute;
+    bottom: var(--esp-2);
+    left: 50%;
+    padding: 0.125rem var(--esp-2);
+    border: var(--borde);
+    border-radius: var(--radio-full);
+    background: var(--color-superficie);
+    color: var(--color-texto-2);
+    font-size: var(--texto-xs);
+    font-variant-numeric: tabular-nums;
+    transform: translateX(-50%);
+  }
 
   /* Foto 1:1 sin recorte sobre fondo neutro (RF-16 CA1). Va inset en la tarjeta:
      radio interior = 14 px de la tarjeta − 8 px de margen. */
@@ -282,6 +326,34 @@
   }
 
   .cerrar-flotante { background: var(--color-superficie); border: var(--borde); }
+
+  /* Diálogo de fotos de /admin (RF-18 CA4). margin: auto lo centra pese al reset de Tailwind. */
+  /* Número de fotos sobre la miniatura del inventario, si tiene más de una. */
+  .contador-fotos {
+    position: absolute;
+    right: -0.375rem;
+    top: -0.375rem;
+    min-width: 1.25rem;
+    padding: 0 0.25rem;
+    border-radius: var(--radio-full);
+    background: var(--color-acento);
+    color: var(--color-superficie);
+    font-size: 0.6875rem;
+    font-weight: 700;
+    line-height: 1.25rem;
+    text-align: center;
+  }
+
+  .dialogo-fotos {
+    width: min(40rem, calc(100vw - 2rem));
+    max-height: calc(100vh - 2rem);
+    margin: auto;
+    padding: 0;
+    border-radius: var(--radio-lg);
+    color: var(--color-texto);
+  }
+  /* Navegadores antiguos no heredan variables en ::backdrop: valor de respaldo igual a --color-velo. */
+  .dialogo-fotos::backdrop { background: var(--color-velo, rgb(15 23 42 / 0.45)); }
 
   /* ---------- Tienda: carrito ---------- */
   .cajon {

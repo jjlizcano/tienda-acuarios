@@ -177,3 +177,23 @@ def test_rf16_marca_acuaviver(client):
         assert "Acuaviver" in pagina, ruta
     assert 'class="marca shrink-0">Acuaviver</a>' in texto(client, "/")
     assert '<meta property="og:site_name" content="Acuaviver">' in texto(client, "/producto/1")
+
+
+# RF-18 CA1 · Hover en las tarjetas
+
+
+def test_rf18_hover_de_tarjeta(client):
+    app = texto(client, HOJAS[1])
+
+    # La transición amplía la del borde (no la reemplaza).
+    assert "transition: border-color 0.15s, transform 0.2s ease-out, box-shadow 0.2s ease-out" in regla(app, ".tarjeta")
+    # La escala y la sombra solo con un puntero que hace hover: en táctil no se queda pegada.
+    hover = re.search(r"@media \(hover: hover\) \{\s*\.tarjeta:hover \{([^}]*)\}", app)
+    assert hover, "falta .tarjeta:hover dentro de @media (hover: hover)"
+    assert "transform: scale(1.02)" in hover.group(1)
+    assert "box-shadow: var(--sombra-tarjeta)" in hover.group(1)
+    assert "transform" not in regla(app, ".tarjeta:hover")  # la regla general solo cambia el borde
+    # Sin escala con movimiento reducido.
+    reducido = re.search(r"@media \(prefers-reduced-motion: reduce\) \{(.*?)\n  \}", app, re.S)
+    assert reducido and "transform: none" in reducido.group(1)
+    assert "--sombra-tarjeta:" in texto(client, HOJAS[0])

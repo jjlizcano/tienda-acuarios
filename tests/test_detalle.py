@@ -151,9 +151,63 @@ def test_texto_de_la_bd_se_escapa_en_la_pagina_y_en_el_cliente(client):
     funcion = js[inicio:js.index("\n}\n", inicio)]
     for campo in ("p.nombre", "p.descripcion", "p.categoria", "whatsapp"):
         assert f"escaparHTML({campo})" in funcion
-    # La foto pasa por htmlFoto (RF-16 CA2), que escapa la URL y el texto alternativo.
-    assert "htmlFoto(p)" in funcion
+    # La foto pasa por htmlFoto (RF-16 CA2), que escapa la URL y el texto alternativo. Desde RF-18,
+    # renderDetalle la pide a fotoDetalleHTML, que elige la foto de la galería.
+    assert "fotoDetalleHTML()" in funcion
+    inicio = js.index("function fotoDetalleHTML")
+    galeria = js[inicio:js.index("\n}\n", inicio)]
+    assert "return htmlFoto(foto ? { ...p, imagen_url: foto.url } : p);" in galeria
     comun = client.get("/static/js/comun.js").text.replace("\r\n", "\n")  # compartida con /admin
     inicio = comun.index("function htmlFoto")
     foto = comun[inicio:comun.index("\n}\n", inicio)]
     assert "escaparHTML(p.imagen_url)" in foto and "escaparHTML(alt)" in foto
+
+
+# RF-18 CA5 · Galería en el detalle
+
+
+def test_rf18_detalle_devuelve_la_galeria_en_orden(client):
+    producto = client.get("/api/productos").json()[0]
+    archivos = []
+    for color in ((200, 0, 0), (0, 200, 0)):
+        salida = io.BytesIO()
+        Image.new("RGB", (300, 200), color).save(salida, "JPEG")
+        archivos.append(("archivos", ("f.jpg", salida.getvalue(), "image/jpeg")))
+    subidas = client.post(f"/api/productos/{producto['id']}/imagenes", files=archivos).json()["imagenes"]
+
+    detalle = client.get(f"/api/productos/{producto['id']}").json()
+
+    assert detalle["imagenes"] == subidas
+    assert detalle["imagen_url"] == subidas[0]["url"]
+    assert meta(client.get(f"/producto/{producto['id']}").text, "og:image").endswith(subidas[0]["url"])
+
+
+def test_rf18_galeria_en_el_detalle(client):
+    js = client.get("/static/js/tienda.js").text.replace("\r\n", "\n")
+    app_css = client.get("/static/css/app.css").text
+
+    def funcion(nombre: str) -> str:
+        inicio = js.index(f"function {nombre}")
+        return js[inicio:js.index("\n}\n", inicio)]
+
+    # Flechas e indicador solo con 2 o más fotos.
+    controles = funcion("htmlControlesGaleria")
+    assert "if (total < 2) return" in controles
+    assert 'aria-label="Foto anterior"' in controles and 'aria-label="Foto siguiente"' in controles
+    assert "${indiceFoto + 1} / ${total}" in controles
+    assert "htmlControlesGaleria()" in funcion("renderDetalle")
+    # Navegación cíclica, repintando solo la foto.
+    mover = funcion("moverGaleria")
+    assert "indiceFoto = (indiceFoto + paso + total) % total" in mover
+    assert '$("galeria-foto").innerHTML = fotoDetalleHTML()' in mover
+    # Teclado: ArrowLeft/ArrowRight con el detalle abierto, salvo escribiendo o con el carrito abierto.
+    assert "{ ArrowLeft: -1, ArrowRight: 1 }[e.key]" in js
+    assert "if (!detalleAbierto() || carritoAbierto || escribiendo || fotosDetalle().length < 2) return;" in js
+    # Clic en las flechas, vuelta a la primera foto al abrir otro producto y precarga contra el parpadeo.
+    assert 'e.target.closest("[data-galeria]")' in js
+    abrir = funcion("abrirDetalle")
+    assert "indiceFoto = 0" in abrir and "precargarFotos(producto)" in abrir
+    # Una respuesta que llega tarde no repinta el detalle ni devuelve la galería a la primera foto.
+    assert abrir.index("if (peticion !== peticionDetalle) return;") < abrir.index("indiceFoto = 0")
+    assert "peticionDetalle++" in funcion("ocultarDetalle")
+    assert ".galeria-flecha" in app_css and ".galeria-indicador" in app_css
