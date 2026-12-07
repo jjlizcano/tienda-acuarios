@@ -18,6 +18,15 @@ class CategoriaIn(BaseModel):
     nombre: str = Field(min_length=2, max_length=40)
 
 
+class ImagenOut(BaseModel):
+    """Una foto de la galería del producto (RF-18)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    url: str
+
+
 class ProductoOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -28,7 +37,8 @@ class ProductoOut(BaseModel):
     descripcion: str
     precio: int
     stock: int
-    imagen_url: str
+    imagen_url: str  # la foto principal: la primera de `imagenes`, o un placeholder (RF-18)
+    imagenes: list[ImagenOut] = []  # en orden; vacía si el producto no tiene fotos propias
     activo: bool
 
     @field_validator("categoria", mode="before")

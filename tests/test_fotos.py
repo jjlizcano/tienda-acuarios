@@ -1,4 +1,4 @@
-"""RF-12 · Foto de producto subida desde /admin, convertida a WebP. RF-17 · También AVIF."""
+"""RF-12 · Foto de producto subida desde /admin, convertida a WebP. RF-17 · También AVIF. RF-18 · Galería."""
 
 import io
 import re
@@ -221,15 +221,16 @@ def test_interfaz_admin_para_fotos(client):
     assert 'name="foto" type="file" accept="image/jpeg,image/png,image/webp,image/avif"' in admin_html  # RF-17 CA5
     assert "Foto (JPG, PNG, WebP o AVIF, máx. 8 MB; se convierte a WebP)" in admin_html
     assert "capture" not in admin_html and "capture" not in admin_js
-    assert 'data-foto accept="image/jpeg,image/png,image/webp,image/avif"' in admin_js  # en cada fila
-    assert "/imagen`" in admin_js and 'datos.append("archivo"' in admin_js
+    # Desde RF-18 el selector de cada producto está en su diálogo de fotos y sube a la galería.
+    assert 'data-foto accept="image/jpeg,image/png,image/webp,image/avif" multiple' in admin_js
+    assert "/imagenes`" in admin_js and 'datos.append("archivos"' in admin_js
     assert "instanceof FormData" in comun_js  # no fuerza Content-Type JSON en la subida
 
-    # Al crear: primero el producto y después la foto; si la foto falla, se avisa sin perder el producto.
+    # Al crear: primero el producto y después las fotos; si fallan, se avisa sin perder el producto.
     inicio = admin_js.index('$("form-nuevo").addEventListener')
     manejador = admin_js[inicio:admin_js.index("\n});\n", inicio)]
-    assert manejador.index('"/api/productos"') < manejador.index("subirFoto(p.id")
-    assert "la foto no se subió" in manejador
+    assert manejador.index('"/api/productos"') < manejador.index("subirFotos(p.id")
+    assert "las fotos no se subieron" in manejador
 
 
 # RF-17 · AVIF entra como un formato más (mismas reglas que JPG, PNG y WebP)
@@ -315,3 +316,202 @@ def test_rf17_avif_de_demasiados_pixeles_da_422(client):
 
     assert resp.status_code == 422
     assert "megapíxeles" in resp.json()["detail"]
+
+
+# RF-18 · Varias fotos por producto (CA3 y CA4)
+
+
+def subir_varias(client, producto_id: int, archivos: list[tuple[str, bytes, str]], **kwargs):
+    return client.post(
+        f"/api/productos/{producto_id}/imagenes",
+        files=[("archivos", archivo) for archivo in archivos],
+        **kwargs,
+    )
+
+
+def jpg(nombre: str = "foto.jpg", **opciones) -> tuple[str, bytes, str]:
+    return (nombre, imagen(tamano=(300, 200), **opciones), "image/jpeg")
+
+
+def test_rf18_subir_varias_las_anade_en_orden_y_la_primera_es_la_principal(client):
+    producto = un_producto(client)
+    assert producto["imagenes"] == []  # los productos sembrados no tienen fotos propias
+
+    resp = subir_varias(client, producto["id"], [jpg("a.jpg"), jpg("b.png"), jpg("c.jpg")])
+
+    assert resp.status_code == 200
+    imagenes = resp.json()["imagenes"]
+    assert len(imagenes) == 3
+    assert resp.json()["imagen_url"] == imagenes[0]["url"]
+    for foto in imagenes:
+        with abrir_guardada(foto["url"]) as guardada:
+            assert guardada.format == "WEBP"
+
+    # Una segunda subida se añade al final; la principal no cambia.
+    mas = subir_varias(client, producto["id"], [jpg("d.jpg")]).json()
+    assert [f["id"] for f in mas["imagenes"][:3]] == [f["id"] for f in imagenes]
+    assert len(mas["imagenes"]) == 4 and mas["imagen_url"] == imagenes[0]["url"]
+    # El catálogo y el detalle público devuelven la galería en orden.
+    assert client.get(f"/api/productos/{producto['id']}").json()["imagenes"] == mas["imagenes"]
+
+
+def test_rf18_maximo_10_fotos_por_producto(client):
+    producto = un_producto(client)
+    assert subir_varias(client, producto["id"], [jpg() for _ in range(8)]).status_code == 200
+    antes = fotos_guardadas()
+
+    resp = subir_varias(client, producto["id"], [jpg() for _ in range(3)])
+
+    assert resp.status_code == 422
+    assert "10 fotos" in resp.json()["detail"]
+    assert fotos_guardadas() == antes
+    assert len(un_producto(client)["imagenes"]) == 8
+    assert subir_varias(client, producto["id"], [jpg(), jpg()]).status_code == 200  # justo 10
+
+
+def test_rf18_un_archivo_invalido_no_guarda_ninguno(client):
+    producto = un_producto(client)
+    antes = fotos_guardadas()
+
+    resp = subir_varias(client, producto["id"], [jpg("buena.jpg"), ("texto.jpg", b"no soy una imagen", "image/jpeg")])
+
+    assert resp.status_code == 422
+    assert resp.json()["detail"].startswith("texto.jpg: ")  # el mensaje nombra el archivo
+    assert fotos_guardadas() == antes
+    assert un_producto(client)["imagenes"] == []
+
+
+def test_rf18_un_archivo_de_mas_de_8_mb_no_guarda_ninguno(client):
+    producto = un_producto(client)
+    antes = fotos_guardadas()
+    enorme = ("enorme.jpg", b"\xff" * (8 * 1024 * 1024 + 1), "image/jpeg")
+
+    resp = subir_varias(client, producto["id"], [jpg("buena.jpg"), enorme])
+
+    assert resp.status_code == 413
+    assert "enorme.jpg" in resp.json()["detail"]
+    assert fotos_guardadas() == antes
+    assert un_producto(client)["imagenes"] == []
+
+
+def test_rf18_eliminar_la_principal_pasa_a_la_siguiente(client):
+    producto = un_producto(client)
+    primera, segunda = subir_varias(client, producto["id"], [jpg(), jpg()]).json()["imagenes"]
+
+    resp = client.delete(f"/api/productos/{producto['id']}/imagenes/{primera['id']}")
+
+    assert resp.status_code == 204
+    actual = un_producto(client)
+    assert actual["imagenes"] == [segunda]
+    assert actual["imagen_url"] == segunda["url"]
+    assert not (DIR_FOTOS / primera["url"].removeprefix("/media/productos/")).exists()
+    pagina = client.get(f"/producto/{producto['id']}").text
+    assert f'{segunda["url"]}">' in pagina  # og:image sigue a la nueva principal
+
+
+def test_rf18_eliminar_la_ultima_vuelve_al_placeholder(client):
+    producto = un_producto(client)
+    (foto,) = subir_varias(client, producto["id"], [jpg()]).json()["imagenes"]
+
+    assert client.delete(f"/api/productos/{producto['id']}/imagenes/{foto['id']}").status_code == 204
+
+    actual = un_producto(client)
+    assert actual["imagenes"] == []
+    assert actual["imagen_url"].startswith("https://placehold.co/")
+    assert 'property="og:image"' not in client.get(f"/producto/{producto['id']}").text
+
+
+def test_rf18_foto_de_otro_producto_o_inexistente_da_404(client):
+    uno, otro = client.get("/api/productos").json()[:2]
+    (foto,) = subir_varias(client, uno["id"], [jpg()]).json()["imagenes"]
+
+    assert client.delete(f"/api/productos/{otro['id']}/imagenes/{foto['id']}").status_code == 404
+    assert client.delete(f"/api/productos/{uno['id']}/imagenes/999999").status_code == 404
+    assert client.delete(f"/api/productos/999999/imagenes/{foto['id']}").status_code == 404
+    assert subir_varias(client, 999_999, [jpg()]).status_code == 404
+    assert len(un_producto(client)["imagenes"]) == 1  # no se borró nada
+
+
+def test_rf18_galeria_exige_token_si_esta_configurado(client, monkeypatch):
+    producto = un_producto(client)
+    (foto,) = subir_varias(client, producto["id"], [jpg()]).json()["imagenes"]
+    monkeypatch.setattr("app.main.ADMIN_TOKEN", TOKEN)
+    ruta_foto = f"/api/productos/{producto['id']}/imagenes/{foto['id']}"
+
+    assert subir_varias(client, producto["id"], [jpg()]).status_code == 401
+    assert subir_varias(client, producto["id"], [jpg()], headers={"X-Admin-Token": "otro"}).status_code == 401
+    assert client.delete(ruta_foto).status_code == 401
+    assert subir_varias(client, producto["id"], [jpg()], headers={"X-Admin-Token": TOKEN}).status_code == 200
+    assert client.delete(ruta_foto, headers={"X-Admin-Token": TOKEN}).status_code == 204
+
+
+def test_rf18_reemplazar_por_imagen_conserva_las_demas_fotos(client):
+    producto = un_producto(client)
+    primera, segunda = subir_varias(client, producto["id"], [jpg(), jpg()]).json()["imagenes"]
+
+    nueva = subir(client, producto["id"], imagen()).json()
+
+    assert nueva["imagenes"][1] == segunda
+    assert nueva["imagenes"][0]["url"] == nueva["imagen_url"] != primera["url"]
+    assert not (DIR_FOTOS / primera["url"].removeprefix("/media/productos/")).exists()
+
+
+def test_rf18_patch_imagen_url_borra_el_archivo_de_la_principal_anterior(client):
+    # Cambio de comportamiento de RF-18 CA3 (a): antes, PATCH imagen_url nunca borraba archivos.
+    producto = un_producto(client)
+    primera, segunda = subir_varias(client, producto["id"], [jpg(), jpg()]).json()["imagenes"]
+    externa = "https://cdn.example.com/fotos/lampara.webp"
+
+    actual = client.patch(f"/api/productos/{producto['id']}", json={"imagen_url": externa}).json()
+
+    assert actual["imagen_url"] == externa
+    assert [f["url"] for f in actual["imagenes"]] == [externa, segunda["url"]]
+    assert not (DIR_FOTOS / primera["url"].removeprefix("/media/productos/")).exists()
+    assert (DIR_FOTOS / segunda["url"].removeprefix("/media/productos/")).is_file()
+
+
+def test_rf18_patch_con_placeholder_quita_la_principal(client):
+    # Cambio de comportamiento de RF-18 CA3 (b): un placeholder quita la fila de la foto principal.
+    producto = un_producto(client)
+    primera, segunda = subir_varias(client, producto["id"], [jpg(), jpg()]).json()["imagenes"]
+    ruta = f"/api/productos/{producto['id']}"
+
+    actual = client.patch(ruta, json={"imagen_url": "https://placehold.co/600x400"}).json()
+    assert actual["imagenes"] == [segunda] and actual["imagen_url"] == segunda["url"]
+    assert not (DIR_FOTOS / primera["url"].removeprefix("/media/productos/")).exists()
+
+    # Sin fotos, imagen_url guarda el placeholder enviado.
+    actual = client.patch(ruta, json={"imagen_url": "https://placehold.co/1x1"}).json()
+    assert actual["imagenes"] == [] and actual["imagen_url"] == "https://placehold.co/1x1"
+
+
+def test_rf18_crear_producto_con_url_la_registra_como_principal(client):
+    categoria = client.get("/api/categorias").json()[0]["id"]
+    base = {"categoria_id": categoria, "descripcion": "x", "precio": 1000, "stock": 1}
+
+    con_url = client.post(
+        "/api/productos", json={**base, "nombre": "Con foto", "imagen_url": "https://cdn.example.com/a.webp"}
+    ).json()
+    sin_url = client.post("/api/productos", json={**base, "nombre": "Sin foto"}).json()
+
+    assert [f["url"] for f in con_url["imagenes"]] == ["https://cdn.example.com/a.webp"]
+    assert sin_url["imagenes"] == [] and sin_url["imagen_url"].startswith("https://placehold.co/")
+
+
+def test_rf18_interfaz_admin_para_la_galeria(client):
+    admin_html = client.get("/admin").text
+    admin_js = client.get("/static/js/admin.js").text.replace("\r\n", "\n")
+
+    # Crear: varias fotos a la vez.
+    assert 'name="foto" type="file" accept="image/jpeg,image/png,image/webp,image/avif" multiple' in admin_html
+    # Cada fila abre el diálogo "Fotos de <nombre>".
+    assert '<dialog id="dialogo-fotos"' in admin_html
+    assert "data-fotos" in admin_js and "showModal()" in admin_js
+    assert "Fotos de ${escaparHTML(p.nombre)}" in admin_js
+    # Las fotos del diálogo pasan por htmlFoto (placeholder y escape de la URL), nunca por <img>.
+    assert "htmlFoto({ ...p, imagen_url: f.url }" in admin_js and "<img" not in admin_js
+    # Eliminar una foto pide confirmación antes de llamar a la API.
+    inicio = admin_js.index("async function eliminarFoto")
+    funcion = admin_js[inicio:admin_js.index("\n}\n", inicio)]
+    assert funcion.index("confirm(") < funcion.index('method: "DELETE"')
+    assert "/imagenes/${boton.dataset.eliminarFoto}" in funcion

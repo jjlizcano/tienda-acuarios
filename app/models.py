@@ -45,6 +45,26 @@ class Producto(Base):
     activo: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
 
     categoria: Mapped[Categoria] = relationship(lazy="joined")
+    # Galería (RF-18): imagen_url guarda siempre la primera foto, o un placeholder si no hay.
+    imagenes: Mapped[list["ProductoImagen"]] = relationship(
+        order_by="ProductoImagen.orden",
+        lazy="selectin",
+        cascade="all, delete-orphan",
+    )
+
+
+class ProductoImagen(Base):
+    """Fotos de un producto, en orden (RF-18). La de `orden` 0 es la principal."""
+
+    __tablename__ = "producto_imagenes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # Sin ON DELETE: los productos nunca se borran (RF-10).
+    producto_id: Mapped[int] = mapped_column(
+        ForeignKey("productos.id", name="fk_producto_imagenes_producto_id"), index=True
+    )
+    url: Mapped[str] = mapped_column(String(500))
+    orden: Mapped[int] = mapped_column(Integer, default=0)
 
 
 class Pedido(Base):
