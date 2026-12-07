@@ -1,4 +1,4 @@
-"""RF-12 · Foto de producto subida desde /admin, convertida a WebP."""
+"""RF-12 · Foto de producto subida desde /admin, convertida a WebP. RF-17 · También AVIF."""
 
 import io
 import re
@@ -218,9 +218,10 @@ def test_interfaz_admin_para_fotos(client):
     admin_js = client.get("/static/js/admin.js").text.replace("\r\n", "\n")
     comun_js = client.get("/static/js/comun.js").text
 
-    assert 'name="foto" type="file" accept="image/jpeg,image/png,image/webp"' in admin_html
+    assert 'name="foto" type="file" accept="image/jpeg,image/png,image/webp,image/avif"' in admin_html  # RF-17 CA5
+    assert "Foto (JPG, PNG, WebP o AVIF, máx. 8 MB; se convierte a WebP)" in admin_html
     assert "capture" not in admin_html and "capture" not in admin_js
-    assert 'data-foto accept="image/jpeg,image/png,image/webp"' in admin_js  # en cada fila
+    assert 'data-foto accept="image/jpeg,image/png,image/webp,image/avif"' in admin_js  # en cada fila
     assert "/imagen`" in admin_js and 'datos.append("archivo"' in admin_js
     assert "instanceof FormData" in comun_js  # no fuerza Content-Type JSON en la subida
 
@@ -229,3 +230,88 @@ def test_interfaz_admin_para_fotos(client):
     manejador = admin_js[inicio:admin_js.index("\n});\n", inicio)]
     assert manejador.index('"/api/productos"') < manejador.index("subirFoto(p.id")
     assert "la foto no se subió" in manejador
+
+
+# RF-17 · AVIF entra como un formato más (mismas reglas que JPG, PNG y WebP)
+
+
+def avif(img: Image.Image, **opciones) -> bytes:
+    salida = io.BytesIO()
+    img.save(salida, "AVIF", speed=10, **opciones)  # speed=10: codificación rápida para los tests
+    return salida.getvalue()
+
+
+def test_rf17_subir_avif_lo_guarda_como_webp_reducido(client):
+    producto = un_producto(client)
+    original = avif(Image.new("RGB", (3000, 2000), (10, 120, 200)))
+    with Image.open(io.BytesIO(original)) as img:
+        assert img.format == "AVIF"  # la entrada es AVIF de verdad
+
+    resp = subir(client, producto["id"], original, "foto.avif", "image/avif")
+
+    assert resp.status_code == 200
+    url = resp.json()["imagen_url"]
+    assert re.fullmatch(r"/media/productos/[^/]+\.webp", url)
+    with abrir_guardada(url) as guardada:
+        assert guardada.format == "WEBP"
+        assert guardada.size == (1200, 800)
+    assert client.get(url).headers["content-type"] == "image/webp"
+
+
+def test_rf17_avif_pequeno_no_se_agranda(client):
+    url = subir(client, un_producto(client)["id"], avif(Image.new("RGB", (400, 300))), "p.avif", "image/avif").json()["imagen_url"]
+    with abrir_guardada(url) as guardada:
+        assert guardada.size == (400, 300)
+
+
+def test_rf17_avif_con_orientacion_exif_y_transparencia(client):
+    uno, otro = client.get("/api/productos").json()[:2]
+    exif = Image.Exif()
+    exif[ExifTags.Base.Orientation] = 6
+    exif[ExifTags.Base.Make] = "CamaraDePrueba"
+    girada = subir(client, uno["id"], avif(Image.new("RGB", (600, 400)), exif=exif), "g.avif", "image/avif").json()["imagen_url"]
+
+    transparente = Image.new("RGBA", (200, 100), (0, 0, 0, 0))
+    transparente.paste((255, 0, 0, 255), (100, 0, 200, 100))
+    con_alfa = subir(client, otro["id"], avif(transparente), "t.avif", "image/avif").json()["imagen_url"]
+
+    with abrir_guardada(girada) as guardada:
+        assert guardada.size == (400, 600)  # se aplicó la orientación
+        assert "exif" not in guardada.info and len(guardada.getexif()) == 0
+    with abrir_guardada(con_alfa) as guardada:
+        assert guardada.mode == "RGBA"
+        assert guardada.getpixel((10, 50))[3] == 0
+        assert guardada.getpixel((190, 50))[3] == 255
+
+
+def test_rf17_avif_se_detecta_por_contenido_aunque_diga_ser_jpg(client):
+    resp = subir(client, un_producto(client)["id"], avif(Image.new("RGB", (300, 200))), "foto.jpg", "image/jpeg")
+    assert resp.status_code == 200
+    with abrir_guardada(resp.json()["imagen_url"]) as guardada:
+        assert guardada.format == "WEBP"
+
+
+def test_rf17_formatos_no_admitidos_siguen_dando_422_con_el_mensaje_nuevo(client):
+    producto = un_producto(client)
+    antes = fotos_guardadas()
+
+    for formato in ("GIF", "BMP"):
+        resp = subir(client, producto["id"], imagen(formato, (50, 50)), "foto.jpg", "image/jpeg")
+        assert resp.status_code == 422
+        assert resp.json()["detail"] == "Formato no admitido: usa una imagen JPG, PNG, WebP o AVIF"
+    # HEIC (cabecera ISO-BMFF con marca heic): Pillow no lo abre, así que también es 422.
+    heic = b"\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1heic" + b"\x00" * 64
+    assert subir(client, producto["id"], heic, "foto.heic", "image/heic").status_code == 422
+
+    assert fotos_guardadas() == antes
+    assert un_producto(client)["imagen_url"] == producto["imagen_url"]
+
+
+def test_rf17_avif_de_demasiados_pixeles_da_422(client):
+    bomba = avif(Image.new("L", (8000, 6000), 255))  # 48 MP en menos de 1 KB
+    assert len(bomba) < 8 * 1024 * 1024
+
+    resp = subir(client, un_producto(client)["id"], bomba, "b.avif", "image/avif")
+
+    assert resp.status_code == 422
+    assert "megapíxeles" in resp.json()["detail"]
