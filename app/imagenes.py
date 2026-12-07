@@ -8,7 +8,7 @@ MAX_BYTES = 8 * 1024 * 1024  # tamaño máximo del archivo subido
 LADO_MAXIMO = 1200  # px del lado mayor tras redimensionar
 CALIDAD_WEBP = 80
 MAX_PIXELES = 40_000_000  # por encima se considera una bomba de descompresión
-FORMATOS_ADMITIDOS = {"JPEG", "PNG", "WEBP"}
+FORMATOS_ADMITIDOS = {"JPEG", "PNG", "WEBP", "AVIF"}  # AVIF desde RF-17
 
 
 class ImagenInvalida(ValueError):
@@ -21,7 +21,7 @@ def convertir_a_webp(datos: bytes) -> bytes:
         with Image.open(io.BytesIO(datos)) as original:
             # El formato lo detecta Pillow por el contenido, no por la extensión ni el Content-Type.
             if original.format not in FORMATOS_ADMITIDOS:
-                raise ImagenInvalida("Formato no admitido: usa una imagen JPG, PNG o WebP")
+                raise ImagenInvalida("Formato no admitido: usa una imagen JPG, PNG, WebP o AVIF")
             if original.width * original.height > MAX_PIXELES:
                 raise ImagenInvalida("La imagen tiene demasiados píxeles (máximo 40 megapíxeles)")
             original.load()
