@@ -48,11 +48,14 @@ def test_pagina_de_producto_con_etiquetas_open_graph(client):
     assert resp.status_code == 200
     assert resp.headers["content-type"].startswith("text/html")
     pagina = resp.text
-    assert "<title>Chihiros WRGB II 60 · Arrecife</title>" in pagina
+    assert "<title>Chihiros WRGB II 60 · Acuaviver</title>" in pagina
     assert pagina.count("<title>") == 1
     assert meta(pagina, "og:title") == "Chihiros WRGB II 60"
     assert "$1.250.000 COP" in meta(pagina, "og:description")
-    assert meta(pagina, "og:image") == chihiros["imagen_url"]  # el placeholder ya es absoluto
+    # Sin foto propia (placeholder de la semilla) no se anuncia og:image (RF-16 CA7).
+    assert chihiros["imagen_url"].startswith("https://placehold.co/")
+    assert 'property="og:image"' not in pagina
+    assert '<meta name="twitter:card" content="summary">' in pagina
     assert meta(pagina, "og:url") == f"http://testserver/producto/{chihiros['id']}"
     assert '<script src="/static/js/tienda.js">' in pagina  # es la tienda
 
@@ -70,6 +73,30 @@ def test_og_image_absoluta_para_fotos_subidas_y_url_publica(client, monkeypatch)
 
     assert meta(pagina, "og:image") == f"https://tienda.example.com{url}"
     assert meta(pagina, "og:url") == f"https://tienda.example.com/producto/{producto['id']}"
+    assert '<meta name="twitter:card" content="summary_large_image">' in pagina
+
+
+def test_og_image_con_foto_externa_y_sin_ella_con_cualquier_url_de_placehold_co(client):
+    # RF-16 CA7: una foto externa real se anuncia tal cual; cualquier variante de placehold.co, no.
+    producto = client.get("/api/productos").json()[0]
+    ruta = f"/api/productos/{producto['id']}"
+
+    client.patch(ruta, json={"imagen_url": "https://cdn.example.com/fotos/lampara.webp"})
+    assert meta(client.get(f"/producto/{producto['id']}").text, "og:image") == "https://cdn.example.com/fotos/lampara.webp"
+
+    for url in ("HTTPS://PLACEHOLD.CO/600x400", "https://www.placehold.co/600", "http://placehold.co/1x1.png?text=a"):
+        assert client.patch(ruta, json={"imagen_url": url}).status_code == 200
+        assert 'property="og:image"' not in client.get(f"/producto/{producto['id']}").text, url
+
+
+def test_es_placeholder_compara_el_host():
+    from app.seed import es_placeholder, imagen_placeholder
+
+    for url in (None, "", imagen_placeholder("Kit"), "HTTPS://PLACEHOLD.CO/600x400", "//placehold.co/600x400.png",
+                "https://www.placehold.co/x", "https://placehold.co/600"):
+        assert es_placeholder(url), url
+    for url in ("/media/productos/8-a.webp", "https://example.com/placehold.co/x.png", "https://notplacehold.co/x"):
+        assert not es_placeholder(url), url
 
 
 # CA3
@@ -122,5 +149,11 @@ def test_texto_de_la_bd_se_escapa_en_la_pagina_y_en_el_cliente(client):
     js = client.get("/static/js/tienda.js").text.replace("\r\n", "\n")
     inicio = js.index("function renderDetalle")
     funcion = js[inicio:js.index("\n}\n", inicio)]
-    for campo in ("p.nombre", "p.descripcion", "p.categoria", "p.imagen_url", "whatsapp"):
+    for campo in ("p.nombre", "p.descripcion", "p.categoria", "whatsapp"):
         assert f"escaparHTML({campo})" in funcion
+    # La foto pasa por htmlFoto (RF-16 CA2), que escapa la URL y el texto alternativo.
+    assert "htmlFoto(p)" in funcion
+    comun = client.get("/static/js/comun.js").text.replace("\r\n", "\n")  # compartida con /admin
+    inicio = comun.index("function htmlFoto")
+    foto = comun[inicio:comun.index("\n}\n", inicio)]
+    assert "escaparHTML(p.imagen_url)" in foto and "escaparHTML(alt)" in foto
