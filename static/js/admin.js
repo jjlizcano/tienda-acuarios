@@ -81,7 +81,7 @@ function renderInventario() {
           <label class="group relative shrink-0 cursor-pointer" title="Cambiar foto">
             ${htmlFoto(p, { clase: `miniatura w-14 max-w-none ${p.activo ? "" : "opacity-50"}`, alt: "" })}
             <span class="velo absolute inset-0 grid place-items-center rounded-[6px] text-xs font-semibold text-white opacity-0 group-hover:opacity-100">Foto</span>
-            <input type="file" data-foto accept="image/jpeg,image/png,image/webp" class="sr-only"
+            <input type="file" data-foto accept="image/jpeg,image/png,image/webp,image/avif" class="sr-only"
               aria-label="Cambiar foto de ${escaparHTML(p.nombre)}">
           </label>
           <span class="min-w-40 font-semibold ${p.activo ? "" : "meta"}">${escaparHTML(p.nombre)}</span>
