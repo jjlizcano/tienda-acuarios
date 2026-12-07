@@ -29,7 +29,7 @@ from .schemas import (
     ProductoCrear,
     ProductoOut,
 )
-from .seed import CLAVE_WHATSAPP, imagen_placeholder, sembrar_configuracion, sembrar_productos
+from .seed import CLAVE_WHATSAPP, es_placeholder, imagen_placeholder, sembrar_configuracion, sembrar_productos
 
 
 @asynccontextmanager
@@ -79,12 +79,12 @@ def pagina_admin() -> FileResponse:
 PAGINA_NO_ENCONTRADO = """<!doctype html>
 <html lang="es">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Producto no disponible · Arrecife</title>
+<title>Producto no disponible · Acuaviver</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@700;800&display=swap">
 <link rel="stylesheet" href="/static/css/tokens.css">
 <link rel="stylesheet" href="/static/css/app.css"></head>
 <body class="pagina-aviso">
-<main class="panel"><p class="marca">Arrecife</p><h1>Este producto ya no está disponible</h1>
+<main class="panel"><p class="marca">Acuaviver</p><h1>Este producto ya no está disponible</h1>
 <a href="/" class="btn btn-primario">Ver la tienda</a></main>
 </body>
 </html>"""
@@ -107,17 +107,20 @@ def pagina_producto(producto_id: int, request: Request, db: DB) -> HTMLResponse:
     def esc(texto: str) -> str:
         return html.escape(texto, quote=True)
 
-    titulo = f"{producto.nombre} · Arrecife"
+    titulo = f"{producto.nombre} · Acuaviver"
     descripcion = f"{producto.descripcion} · {formato_cop(producto.precio)} COP"
+    # Sin foto propia no se anuncia imagen: la vista previa no muestra el bloque de placehold.co (RF-16 CA7).
+    con_foto = not es_placeholder(producto.imagen_url)
+    imagen = [f'<meta property="og:image" content="{esc(url_absoluta(request, producto.imagen_url))}">'] if con_foto else []
     meta = "\n  ".join([
         f"<title>{esc(titulo)}</title>",
         '<meta property="og:type" content="product">',
-        '<meta property="og:site_name" content="Arrecife">',
+        '<meta property="og:site_name" content="Acuaviver">',
         f'<meta property="og:title" content="{esc(producto.nombre)}">',
         f'<meta property="og:description" content="{esc(descripcion)}">',
-        f'<meta property="og:image" content="{esc(url_absoluta(request, producto.imagen_url))}">',
+        *imagen,
         f'<meta property="og:url" content="{esc(url_absoluta(request, f"/producto/{producto.id}"))}">',
-        '<meta name="twitter:card" content="summary_large_image">',
+        f'<meta name="twitter:card" content="{"summary_large_image" if con_foto else "summary"}">',
     ])
     plantilla = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
     # Reemplaza el <title> y la descripción genéricos de la tienda.

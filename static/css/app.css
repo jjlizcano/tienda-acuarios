@@ -31,7 +31,8 @@
 
   .precio {
     font-family: var(--fuente-titulos);
-    font-weight: 700;
+    font-weight: 600;
+    letter-spacing: -0.01em;
     font-variant-numeric: tabular-nums;
   }
 
@@ -109,6 +110,14 @@
     color: var(--color-texto-2);
     cursor: not-allowed;
   }
+
+  /* Acción repetida en cada tarjeta: contorno, para que el precio mande (RF-16 CA4) */
+  .btn-contorno {
+    background: var(--color-superficie);
+    border-color: var(--color-borde-fuerte);
+    color: var(--color-acento);
+  }
+  .btn-contorno:hover { background: var(--color-fondo); border-color: var(--color-acento); }
 
   .btn-icono {
     display: inline-grid;
@@ -219,13 +228,48 @@
   }
   .tarjeta:hover { border-color: var(--color-borde-fuerte); }
 
+  /* Foto 1:1 sin recorte sobre fondo neutro (RF-16 CA1). Va inset en la tarjeta:
+     radio interior = 14 px de la tarjeta − 8 px de margen. */
   .imagen-producto {
-    display: block;
-    aspect-ratio: 4 / 3;
+    display: grid;
+    place-items: center;
+    aspect-ratio: 1 / 1;
+    padding: var(--esp-3);
     overflow: hidden;
-    background: var(--color-fondo);
+    background: var(--color-fondo-imagen);
+    border-radius: var(--radio-sm);
   }
-  .imagen-producto > img { width: 100%; height: 100%; object-fit: cover; }
+  .tarjeta .imagen-producto { margin: var(--esp-2) var(--esp-2) 0; }
+  .imagen-producto > img { width: 100%; height: 100%; object-fit: contain; }
+
+  /* Producto sin foto propia o que no carga (RF-16 CA2) */
+  .sin-foto {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 100%;
+    color: var(--color-borde-fuerte);
+  }
+  .sin-foto > svg { width: 40%; max-width: 4rem; height: auto; }
+
+  .descripcion-tarjeta { color: var(--color-texto-2); font-size: 0.8125rem; line-height: 1.25rem; }
+
+  /* Stock con su punto de color (RF-16 CA4) */
+  .stock {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+  .stock::before {
+    content: "";
+    width: 0.375rem;
+    height: 0.375rem;
+    border-radius: var(--radio-full);
+    background: currentColor;
+  }
 
   .nombre-producto:hover { color: var(--color-acento); }
 
@@ -248,9 +292,10 @@
   .cajon[aria-hidden="false"] { box-shadow: var(--sombra-flotante); }
 
   .miniatura {
-    aspect-ratio: 4 / 3;
-    object-fit: cover;
-    background: var(--color-fondo);
+    aspect-ratio: 1 / 1;
+    padding: var(--esp-1);
+    object-fit: contain;
+    background: var(--color-fondo-imagen);
     border: var(--borde);
     border-radius: var(--radio-sm);
   }

@@ -240,6 +240,7 @@ def test_migracion_0003_enlaza_productos_sin_perder_pedidos(bd_vacia):
 
 
 # CA10 (interfaz): ver test_interfaz_categorias en este mismo archivo y la verificación en navegador del PR.
+# Desde RF-16 CA3 los chips no llevan iconos.
 
 
 def test_interfaz_categorias(client):
@@ -247,6 +248,6 @@ def test_interfaz_categorias(client):
     admin = client.get("/static/js/admin.js").text
     admin_html = client.get("/admin").text
 
-    assert "ICONO_POR_DEFECTO" in tienda
+    assert "ICONO_POR_DEFECTO" not in tienda and "ICONOS" not in tienda  # RF-16 CA3
     assert 'id="lista-categorias"' in admin_html and 'id="form-categoria"' in admin_html
     assert "/api/categorias" in admin and 'method: "DELETE"' in admin

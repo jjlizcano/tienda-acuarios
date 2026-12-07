@@ -7,6 +7,7 @@
 :root {
   /* Color */
   --color-fondo: #F8FAFC;
+  --color-fondo-imagen: #F1F5F9; /* contenedor neutro de las fotos (RF-16) */
   --color-superficie: #FFFFFF;
   --color-borde: #E2E8F0;
   --color-borde-fuerte: #CBD5E1;
