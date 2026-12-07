@@ -27,6 +27,12 @@ class ImagenOut(BaseModel):
     url: str
 
 
+class OrdenImagenes(BaseModel):
+    """Orden nuevo de la galería (RF-19): los ids de todas las fotos del producto, la principal primero."""
+
+    imagen_ids: list[int]
+
+
 class ProductoOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
