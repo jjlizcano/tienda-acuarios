@@ -60,3 +60,37 @@ def test_migrar_dos_veces_no_falla(client):
     migrar_bd()
 
     assert version_actual() == version_head()
+
+
+def test_migracion_0005_copia_las_fotos_propias_existentes(bd_vacia):
+    # RF-18 CA2: las fotos que ya tenían los productos pasan a ser su primera foto; los placeholder no.
+    command.upgrade(configuracion_alembic(), "0004")
+    with engine.begin() as conn:
+        categoria = conn.exec_driver_sql("SELECT id FROM categorias WHERE nombre = 'Filtros'").scalar()
+        for id_, url in (
+            (1, "/media/productos/1-abc.webp"),
+            (2, "https://cdn.example.com/2.webp"),
+            (3, "https://placehold.co/600x400/0c4a6e/e0f2fe/png?text=Tres"),
+            (4, "HTTPS://WWW.PLACEHOLD.CO/1x1"),
+        ):
+            conn.exec_driver_sql(
+                "INSERT INTO productos (id, nombre, categoria_id, descripcion, precio, stock, imagen_url, activo) "
+                f"VALUES ({id_}, 'Producto {id_}', {categoria}, 'x', 10000, 2, '{url}', 1)"
+            )
+
+    migrar_bd()
+
+    assert version_actual() == version_head()
+    with engine.connect() as conn:
+        filas = conn.exec_driver_sql(
+            "SELECT producto_id, url, orden FROM producto_imagenes ORDER BY producto_id"
+        ).all()
+    assert [tuple(f) for f in filas] == [
+        (1, "/media/productos/1-abc.webp", 0),
+        (2, "https://cdn.example.com/2.webp", 0),
+    ]
+    with SessionLocal() as db:
+        productos = {p.id: p for p in db.scalars(select(Producto))}
+        assert len(productos) == 4  # no se pierde ningún producto
+        assert productos[3].imagenes == [] and productos[3].imagen_url.startswith("https://placehold.co/")
+        assert productos[1].imagen_url == productos[1].imagenes[0].url
