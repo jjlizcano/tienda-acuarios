@@ -1,4 +1,4 @@
-from urllib.parse import quote_plus
+from urllib.parse import quote_plus, urlsplit
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -8,6 +8,20 @@ from .models import Categoria, Configuracion, Producto
 
 def imagen_placeholder(nombre: str) -> str:
     return f"https://placehold.co/600x400/0c4a6e/e0f2fe/png?text={quote_plus(nombre)}"
+
+
+def es_placeholder(imagen_url: str | None) -> bool:
+    """True si el producto no tiene foto propia: URL vacía o de placehold.co (o un subdominio).
+
+    Es la misma regla que `esPlaceholder` de static/js/comun.js (RF-16 CA2).
+    """
+    if not imagen_url:
+        return True
+    try:
+        host = (urlsplit(imagen_url.strip()).hostname or "").lower()
+    except ValueError:
+        return False
+    return host == "placehold.co" or host.endswith(".placehold.co")
 
 
 # Precios de referencia en COP (aproximados; editables desde /admin).

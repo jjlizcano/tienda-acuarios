@@ -44,12 +44,11 @@ def test_paleta_tipografia_y_cifras_tabulares(client):
 
 
 def test_sin_emojis_decorativos_ni_colores_del_tema_anterior(client):
-    for ruta in ("/", "/admin", "/static/js/admin.js", "/producto/999999"):
-        assert not re.search("[\U0001F000-\U0001FAFF]", texto(client, ruta)), ruta
+    # Desde RF-16 CA3 tampoco quedan emojis en los chips: ninguno en la interfaz.
+    for ruta in ("/", "/admin", "/static/js/admin.js", "/static/js/tienda.js", "/producto/999999"):
+        assert not re.search("[☀-➿\U0001F000-\U0001FAFF]", texto(client, ruta)), ruta
 
-    tienda = texto(client, "/static/js/tienda.js")
-    assert "🫧" not in tienda
-    assert tienda.count("iconoCategoria(") == 2  # la definición y los chips
+    assert "iconoCategoria" not in texto(client, "/static/js/tienda.js")
 
     for ruta in ("/", "/admin", "/static/js/tienda.js", "/static/js/admin.js"):
         assert not re.search(r"(bg|text|border|from|to)-(slate|cyan-[1-7]00|emerald|teal|amber)", texto(client, ruta)), ruta
@@ -58,13 +57,13 @@ def test_sin_emojis_decorativos_ni_colores_del_tema_anterior(client):
 # CA3 y CA4
 
 
-def test_tienda_sin_hero_con_grid_y_fotos_4_3(client):
+def test_tienda_sin_hero_con_grid_y_fotos_cuadradas(client):
     index = texto(client, "/")
     app = texto(client, HOJAS[1])
 
     assert "Hero" not in index and "lleno de vida" not in index
     assert 'id="catalogo" class="grid grid-cols-2' in index and "lg:grid-cols-4" in index
-    assert "aspect-ratio: 4 / 3" in app and "object-fit: cover" in app
+    assert "aspect-ratio: 1 / 1" in app and "object-fit: contain" in app  # RF-16 CA1
     assert 'class="cantidad"' in texto(client, "/static/js/tienda.js")
 
 
@@ -92,3 +91,89 @@ def test_pagina_de_producto_no_disponible_usa_el_sistema_visual(client):
     for hoja in HOJAS:
         assert hoja in resp.text
     assert "style=" not in resp.text
+
+
+# RF-16
+
+
+def regla(css, selector):
+    """Cuerpo de la regla CSS cuyo selector es exactamente `selector`."""
+    coincidencia = re.search(r"(?:^|\n)\s*" + re.escape(selector) + r"\s*\{([^}]*)\}", css)
+    assert coincidencia, selector
+    return coincidencia.group(1)
+
+
+def test_rf16_fotos_cuadradas_sin_recorte_sobre_fondo_neutro(client):
+    app = texto(client, HOJAS[1])
+
+    contenedor = regla(app, ".imagen-producto")
+    assert "aspect-ratio: 1 / 1" in contenedor and "padding:" in contenedor
+    assert "background: var(--color-fondo-imagen)" in contenedor
+    assert "object-fit: contain" in regla(app, ".imagen-producto > img")
+    assert "--color-fondo-imagen: #F1F5F9" in texto(client, HOJAS[0])
+    assert "object-fit: cover" not in app
+
+
+def test_rf16_placeholder_neutro_para_productos_sin_foto(client):
+    comun = texto(client, "/static/js/comun.js")  # una sola copia, compartida por la tienda y /admin
+    tienda = texto(client, "/static/js/tienda.js")
+
+    # Las URL de placehold.co guardadas en la BD no se pintan: se usa el placeholder en línea.
+    # Se compara el host ya parseado (no un prefijo de texto), con o sin subdominio.
+    inicio = comun.index("function esPlaceholder")
+    detector = comun[inicio:comun.index("\n}\n", inicio)]
+    assert "new URL(url, window.location.origin).hostname.toLowerCase()" in detector
+    assert 'host === "placehold.co" || host.endsWith(".placehold.co")' in detector
+    assert "if (!url) return true;" in detector
+    assert "if (esPlaceholder(p.imagen_url)) return htmlSinFoto(clase);" in comun
+    assert 'class="sin-foto' in comun and "<svg" in comun
+    assert ".sin-foto" in texto(client, HOJAS[1])
+    # Si una foto no carga, el listener de "error" (en captura) la cambia por el placeholder.
+    assert 'addEventListener("error"' in comun and "htmlSinFoto(img.className)" in comun
+    # Sin copias: tienda.js y admin.js solo usan las funciones de comun.js.
+    for ruta in ("/static/js/tienda.js", "/static/js/admin.js"):
+        js = texto(client, ruta)
+        assert "function htmlFoto" not in js and "function esPlaceholder" not in js, ruta
+    # Tarjeta, detalle y carrito pasan por htmlFoto: ningún <img> pinta imagen_url directamente.
+    assert tienda.count("htmlFoto(") == 3  # la tarjeta, el detalle y el carrito
+    assert "imagen_url)" not in tienda
+
+
+def test_rf16_inventario_de_admin_usa_el_placeholder(client):
+    admin_html = texto(client, "/admin")
+    admin = texto(client, "/static/js/admin.js")
+
+    # comun.js se carga antes que admin.js, así que htmlFoto está disponible.
+    assert admin_html.index('src="/static/js/comun.js"') < admin_html.index('src="/static/js/admin.js"')
+    assert 'htmlFoto(p, { clase: `miniatura w-14' in admin
+    assert "escaparHTML(p.imagen_url)" not in admin and "<img" not in admin
+    # La miniatura comparte el contenedor 1:1 sin recorte sobre fondo neutro.
+    miniatura = regla(texto(client, HOJAS[1]), ".miniatura")
+    assert "aspect-ratio: 1 / 1" in miniatura and "object-fit: contain" in miniatura
+    assert "background: var(--color-fondo-imagen)" in miniatura
+
+
+def test_rf16_los_productos_sembrados_usan_placehold_co(client):
+    # El frontend reconoce estas URL; si la semilla cambia de servicio, este test avisa.
+    for producto in client.get("/api/productos").json():
+        assert producto["imagen_url"].startswith("https://placehold.co/")
+
+
+def test_rf16_jerarquia_de_la_tarjeta(client):
+    tienda = texto(client, "/static/js/tienda.js")
+    app = texto(client, HOJAS[1])
+
+    assert '<p class="precio text-xl' in tienda  # 20 px
+    assert '<p class="descripcion-tarjeta mt-1 line-clamp-2">' in tienda  # sin "hidden": visible en móvil
+    assert 'class="btn btn-contorno mt-3 w-full"' in tienda
+    assert "font-size: 0.8125rem" in regla(app, ".stock")  # 13 px
+    assert "background: currentColor" in regla(app, ".stock::before")
+
+
+def test_rf16_marca_acuaviver(client):
+    for ruta in ("/", "/admin", "/producto/1", "/producto/999999", "/static/js/tienda.js"):
+        pagina = texto(client, ruta)
+        assert "Arrecife" not in pagina, ruta
+        assert "Acuaviver" in pagina, ruta
+    assert 'class="marca shrink-0">Acuaviver</a>' in texto(client, "/")
+    assert '<meta property="og:site_name" content="Acuaviver">' in texto(client, "/producto/1")
