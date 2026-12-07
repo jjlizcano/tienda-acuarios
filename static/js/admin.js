@@ -74,17 +74,28 @@ function renderSelectNuevo() {
   select.innerHTML = opcionesCategorias(actual);
 }
 
+/** Miniatura de la fila (foto principal y contador): abre el diálogo de fotos. */
+function htmlBotonFotos(p) {
+  return `<button type="button" data-fotos class="group relative shrink-0 cursor-pointer" title="Fotos"
+            aria-label="Fotos de ${escaparHTML(p.nombre)} (${p.imagenes.length})">
+            ${htmlFoto(p, { clase: `miniatura w-14 max-w-none ${p.activo ? "" : "opacity-50"}`, alt: "" })}
+            <span class="velo absolute inset-0 grid place-items-center rounded-[6px] text-xs font-semibold text-white opacity-0 group-hover:opacity-100">Fotos</span>
+            ${p.imagenes.length > 1 ? `<span class="contador-fotos num">${p.imagenes.length}</span>` : ""}
+          </button>`;
+}
+
+/** Repinta solo la miniatura de una fila (RF-19 CA6): no toca lo que se esté editando en la tabla. */
+function actualizarMiniaturaFila(p) {
+  const boton = document.querySelector(`#tabla tr[data-id="${p.id}"] [data-fotos]`);
+  if (boton) boton.outerHTML = htmlBotonFotos(p);
+}
+
 function renderInventario() {
   $("tabla").innerHTML = estado.productos.map((p) => `
     <tr data-id="${p.id}" data-nombre="${escaparHTML(p.nombre)}">
       <td>
         <div class="flex items-center gap-3">
-          <button type="button" data-fotos class="group relative shrink-0 cursor-pointer" title="Fotos"
-            aria-label="Fotos de ${escaparHTML(p.nombre)} (${p.imagenes.length})">
-            ${htmlFoto(p, { clase: `miniatura w-14 max-w-none ${p.activo ? "" : "opacity-50"}`, alt: "" })}
-            <span class="velo absolute inset-0 grid place-items-center rounded-[6px] text-xs font-semibold text-white opacity-0 group-hover:opacity-100">Fotos</span>
-            ${p.imagenes.length > 1 ? `<span class="contador-fotos num">${p.imagenes.length}</span>` : ""}
-          </button>
+          ${htmlBotonFotos(p)}
           <span class="min-w-40 font-semibold ${p.activo ? "" : "meta"}">${escaparHTML(p.nombre)}</span>
           ${p.activo ? "" : '<span class="etiqueta agotado">Inactivo</span>'}
         </div>
@@ -177,7 +188,7 @@ async function guardarProducto(fila, boton) {
   }
 }
 
-// ---------- Fotos (RF-12 y galería de RF-18) ----------
+// ---------- Fotos (RF-12, galería de RF-18 y orden de RF-19) ----------
 
 const MAX_BYTES_FOTO = 8 * 1024 * 1024; // el servidor responde 413 por encima
 const MAX_FOTOS_PRODUCTO = 10; // el servidor responde 422 por encima
@@ -191,6 +202,191 @@ function subirFotos(productoId, archivos) {
   return adminApi(`/api/productos/${productoId}/imagenes`, { method: "POST", body: datos });
 }
 
+// ---------- Lista ordenable (RF-19 CA4 y CA5) ----------
+// Un solo componente para el diálogo de fotos y la vista previa de "Nuevo producto". La raíz contiene
+// una lista [data-lista-orden] de <li data-orden-item> (pintados con htmlItemOrdenable) y una región
+// [data-anuncio-orden] fuera de lo que se repinta. alMover(desde, hasta) reordena los datos y repinta.
+
+const SVG_ASA = '<svg class="size-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><circle cx="7" cy="5" r="1.5"/><circle cx="13" cy="5" r="1.5"/><circle cx="7" cy="10" r="1.5"/><circle cx="13" cy="10" r="1.5"/><circle cx="7" cy="15" r="1.5"/><circle cx="13" cy="15" r="1.5"/></svg>';
+const SVG_ANTES = '<svg class="size-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M11.78 5.22a.75.75 0 0 1 0 1.06L8.06 10l3.72 3.72a.75.75 0 1 1-1.06 1.06l-4.25-4.25a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0Z" clip-rule="evenodd"/></svg>';
+const SVG_DESPUES = '<svg class="size-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.22 5.22a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06-1.06L11.94 10 8.22 6.28a.75.75 0 0 1 0-1.06Z" clip-rule="evenodd"/></svg>';
+
+function etiquetaPosicion(i) {
+  return i === 0 ? "Principal" : `Foto ${i + 1}`;
+}
+
+/** Una foto de una lista ordenable: asa para arrastrar (ratón o dedo) y botones para el teclado. */
+function htmlItemOrdenable(i, total, foto, extra = "") {
+  return `
+    <li data-orden-item class="item-ordenable flex flex-col gap-2">
+      <div class="relative">
+        ${foto}
+        <span data-asa class="asa-arrastre" title="Arrastra para cambiar el orden" aria-hidden="true">${SVG_ASA}</span>
+      </div>
+      <div class="flex items-center justify-between gap-1">
+        <span class="meta text-xs">${etiquetaPosicion(i)}</span>
+        <span class="flex">
+          <button type="button" data-mover="-1" class="btn-icono btn-mover" aria-label="Mover la foto ${i + 1} antes" ${i === 0 ? "disabled" : ""}>${SVG_ANTES}</button>
+          <button type="button" data-mover="1" class="btn-icono btn-mover" aria-label="Mover la foto ${i + 1} después" ${i === total - 1 ? "disabled" : ""}>${SVG_DESPUES}</button>
+        </span>
+      </div>
+      ${extra}
+    </li>`;
+}
+
+/** Devuelve una copia de `lista` con el elemento de `desde` llevado a `hasta`. */
+function moverEnLista(lista, desde, hasta) {
+  const copia = [...lista];
+  copia.splice(hasta, 0, ...copia.splice(desde, 1));
+  return copia;
+}
+
+let arrastre = null; // arrastre en curso (solo puede haber uno)
+
+function hacerOrdenable(raiz, alMover) {
+  const items = () => [...raiz.querySelectorAll("[data-lista-orden] > [data-orden-item]")];
+
+  function anunciar(hasta, total) {
+    raiz.querySelector("[data-anuncio-orden]").textContent = `Foto movida a la posición ${hasta + 1} de ${total}`;
+  }
+
+  // Teclado y lectores de pantalla: "Mover antes" / "Mover después". El foco sigue a la foto movida.
+  raiz.addEventListener("click", (e) => {
+    const boton = e.target.closest("[data-mover]");
+    if (!boton || !raiz.contains(boton)) return;
+    const lista = items();
+    const desde = lista.indexOf(boton.closest("[data-orden-item]"));
+    const paso = Number(boton.dataset.mover);
+    const hasta = desde + paso;
+    if (desde < 0 || hasta < 0 || hasta >= lista.length) return;
+    alMover(desde, hasta);
+    const movido = items()[hasta];
+    const mismo = movido?.querySelector(`[data-mover="${paso}"]`);
+    (mismo && !mismo.disabled ? mismo : movido?.querySelector(`[data-mover="${-paso}"]`))?.focus();
+    anunciar(hasta, lista.length);
+  });
+
+  // Ratón y dedo: Pointer Events desde el asa (touch-action: none solo en ella, así la lista se sigue
+  // desplazando con el dedo fuera del asa). La API nativa de drag and drop no funciona en el celular.
+  // El resto del arrastre se sigue en `window` (más abajo), aunque el puntero salga de la lista.
+  raiz.addEventListener("pointerdown", (e) => {
+    const asa = e.target.closest("[data-asa]");
+    if (!asa || !raiz.contains(asa) || arrastre || e.button !== 0) return;
+    e.preventDefault();
+    const item = asa.closest("[data-orden-item]");
+    const lista = items();
+    if (lista.length < 2) return;
+    const caja = item.getBoundingClientRect();
+    const fantasma = item.cloneNode(true);
+    fantasma.removeAttribute("data-orden-item");
+    fantasma.classList.add("fantasma-arrastre");
+    fantasma.setAttribute("aria-hidden", "true");
+    fantasma.style.width = `${caja.width}px`;
+    raiz.append(fantasma); // dentro de la raíz: en el diálogo modal queda en la capa superior
+    item.classList.add("hueco-destino");
+    arrastre = {
+      raiz, item, fantasma, items, alMover, anunciar,
+      pointerId: e.pointerId,
+      desde: lista.indexOf(item),
+      dx: e.clientX - caja.left,
+      dy: e.clientY - caja.top,
+      x: e.clientX,
+      y: e.clientY,
+      desplazable: item.closest("[data-desplazable]"),
+      frame: 0,
+    };
+    moverFantasma();
+    arrastre.frame = requestAnimationFrame(autodesplazar);
+  });
+}
+
+window.addEventListener("pointermove", (e) => {
+  if (!arrastre || e.pointerId !== arrastre.pointerId) return;
+  arrastre.x = e.clientX;
+  arrastre.y = e.clientY;
+  moverFantasma();
+  actualizarDestino();
+});
+window.addEventListener("pointerup", (e) => {
+  if (arrastre && e.pointerId === arrastre.pointerId) terminarArrastre(true);
+});
+window.addEventListener("pointercancel", (e) => {
+  if (arrastre && e.pointerId === arrastre.pointerId) terminarArrastre(false);
+});
+
+function moverFantasma() {
+  const { fantasma, x, y, dx, dy } = arrastre;
+  fantasma.style.left = `${x - dx}px`;
+  fantasma.style.top = `${y - dy}px`;
+}
+
+/** Lleva el hueco a la posición de la foto que está bajo el puntero. */
+function actualizarDestino() {
+  const { item, items, x, y } = arrastre;
+  const lista = items();
+  const destino = lista.find((otro) => {
+    if (otro === item) return false;
+    const r = otro.getBoundingClientRect();
+    return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+  });
+  if (!destino) return;
+  const antes = lista.indexOf(item) > lista.indexOf(destino);
+  destino.parentElement.insertBefore(item, antes ? destino : destino.nextElementSibling);
+}
+
+/** Cerca del borde superior o inferior de la zona desplazable, la desplaza sola mientras se arrastra. */
+function autodesplazar() {
+  if (!arrastre) return;
+  const zona = 48;
+  const contenedor = arrastre.desplazable ?? document.scrollingElement;
+  const r = arrastre.desplazable ? arrastre.desplazable.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
+  const paso = arrastre.y < r.top + zona ? -10 : arrastre.y > r.bottom - zona ? 10 : 0;
+  if (paso) {
+    contenedor.scrollBy(0, paso);
+    actualizarDestino();
+  }
+  arrastre.frame = requestAnimationFrame(autodesplazar);
+}
+
+function terminarArrastre(aplicar) {
+  const { raiz, item, fantasma, items, alMover, anunciar, desde, frame } = arrastre;
+  arrastre = null;
+  const teniaFoco = raiz.contains(document.activeElement);
+  cancelAnimationFrame(frame);
+  fantasma.remove();
+  item.classList.remove("hueco-destino");
+  // El clic que sigue a soltar no debe llegar a nadie (p. ej. al fondo del diálogo, que lo cerraría).
+  const bloquear = (e) => { e.stopPropagation(); e.preventDefault(); };
+  window.addEventListener("click", bloquear, true); // en fase de captura: antes que nadie
+  setTimeout(() => window.removeEventListener("click", bloquear, true), 0);
+
+  const lista = items();
+  const hasta = lista.indexOf(item);
+  if (!aplicar || hasta === desde) {
+    // Cancelado (Escape o pointercancel) o sin cambios: el hueco vuelve a su sitio.
+    const resto = lista.filter((otro) => otro !== item);
+    resto[0].parentElement.insertBefore(item, resto[desde] ?? null);
+    return;
+  }
+  // Quien usa la lista reordena sus datos y la repinta entera: el DOM movido a mano se descarta.
+  alMover(desde, hasta);
+  anunciar(hasta, lista.length);
+  // Si el foco estaba en la lista y se perdió al repintar, pasa a un botón de la foto movida.
+  if (teniaFoco && !raiz.contains(document.activeElement)) {
+    items()[hasta]?.querySelector("[data-mover]:not([disabled])")?.focus();
+  }
+}
+
+// Escape cancela el arrastre sin cerrar el diálogo.
+window.addEventListener("keydown", (e) => {
+  if (!arrastre || e.key !== "Escape") return;
+  e.preventDefault();
+  e.stopPropagation();
+  terminarArrastre(false);
+}, true);
+
+// ---------- Diálogo de fotos de un producto ----------
+
 let idProductoFotos = null; // producto abierto en el diálogo de fotos
 
 function abrirFotos(id) {
@@ -199,7 +395,7 @@ function abrirFotos(id) {
   $("dialogo-fotos").showModal();
 }
 
-/** Galería del producto: cada foto con "Eliminar"; "Agregar fotos" admite varias a la vez. */
+/** Galería del producto: cada foto con "Eliminar"; se ordena arrastrando; "Agregar fotos" admite varias a la vez. */
 function renderDialogoFotos() {
   const p = estado.productos.find((x) => x.id === idProductoFotos);
   if (!p) {
@@ -215,15 +411,15 @@ function renderDialogoFotos() {
         <svg class="size-5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z"/></svg>
       </button>
     </div>
-    <div class="max-h-[60vh] overflow-y-auto px-5 py-4">
-      <p class="meta mb-4 text-sm"><span class="num">${fotos.length} de ${MAX_FOTOS_PRODUCTO}</span> fotos. La primera es la principal: se ve en el catálogo, el carrito y al compartir.</p>
+    <div data-desplazable class="max-h-[60vh] overflow-y-auto px-5 py-4">
+      <p class="meta mb-4 text-sm"><span class="num">${fotos.length} de ${MAX_FOTOS_PRODUCTO}</span> fotos. La primera es la principal: se ve en el catálogo, el carrito y al compartir.${fotos.length > 1 ? " Arrastra una foto por su asa, o usa las flechas, para cambiar el orden: se guarda solo." : ""}</p>
       ${fotos.length
-        ? `<ul class="grid grid-cols-2 gap-3 sm:grid-cols-4">${fotos.map((f, i) => `
-          <li class="flex flex-col gap-2">
-            ${htmlFoto({ ...p, imagen_url: f.url }, { clase: "miniatura w-full", alt: `Foto ${i + 1} de ${p.nombre}` })}
-            <span class="meta text-xs">${i === 0 ? "Principal" : `Foto ${i + 1}`}</span>
-            <button type="button" data-eliminar-foto="${f.id}" class="${BOTON_TABLA} btn-peligro">Eliminar</button>
-          </li>`).join("")}</ul>`
+        ? `<ul data-lista-orden class="grid grid-cols-2 gap-3 sm:grid-cols-4">${fotos.map((f, i) => htmlItemOrdenable(
+            i,
+            fotos.length,
+            htmlFoto({ ...p, imagen_url: f.url }, { clase: "miniatura w-full", alt: `Foto ${i + 1} de ${p.nombre}` }),
+            `<button type="button" data-eliminar-foto="${f.id}" class="${BOTON_TABLA} btn-peligro">Eliminar</button>`,
+          )).join("")}</ul>`
         : '<p class="meta text-sm">Este producto todavía no tiene fotos propias.</p>'}
     </div>
     <div class="flex items-center justify-end gap-3 px-5 pb-5">
@@ -237,12 +433,73 @@ function renderDialogoFotos() {
     </div>`;
 }
 
+// Guardado automático del orden (RF-19 CA6): el diálogo cambia al momento (optimista) y los PUT van
+// de uno en uno; mientras uno está en curso, los movimientos se acumulan y solo se envía el último orden.
+const ordenesPendientes = new Set(); // ids de productos con un orden sin enviar
+// id de producto → { imagenes, imagen_url } del último orden que el servidor guardó, para deshacer si falla.
+const ordenesConfirmados = new Map();
+let guardadoDeOrden = Promise.resolve(); // se espera antes de subir o eliminar fotos
+let guardandoOrden = false;
+
+function moverFotoDelDialogo(desde, hasta) {
+  const p = estado.productos.find((x) => x.id === idProductoFotos);
+  if (!ordenesConfirmados.has(p.id)) ordenesConfirmados.set(p.id, { imagenes: p.imagenes, imagen_url: p.imagen_url });
+  p.imagenes = moverEnLista(p.imagenes, desde, hasta);
+  renderDialogoFotos();
+  ordenesPendientes.add(p.id);
+  if (!guardandoOrden) guardadoDeOrden = guardarOrdenes();
+}
+
+async function guardarOrdenes() {
+  guardandoOrden = true;
+  try {
+    while (ordenesPendientes.size) {
+      const [id] = ordenesPendientes;
+      ordenesPendientes.delete(id);
+      const p = estado.productos.find((x) => x.id === id);
+      if (!p) continue;
+      try {
+        const actualizado = await adminApi(`/api/productos/${id}/imagenes/orden`, {
+          method: "PUT",
+          body: JSON.stringify({ imagen_ids: p.imagenes.map((f) => f.id) }),
+        });
+        // Lo guardado pasa a ser el punto al que volver, aunque ya haya otro orden en cola:
+        // si el siguiente PUT falla, se vuelve a este, que es el que tiene el servidor.
+        ordenesConfirmados.set(id, { imagenes: actualizado.imagenes, imagen_url: actualizado.imagen_url });
+        if (ordenesPendientes.has(id)) continue; // ya hay otro orden: se envía en la siguiente vuelta
+        ordenesConfirmados.delete(id);
+        Object.assign(p, actualizado);
+        actualizarMiniaturaFila(p);
+      } catch (err) {
+        ordenesPendientes.delete(id);
+        Object.assign(p, ordenesConfirmados.get(id) ?? {});
+        ordenesConfirmados.delete(id);
+        mostrarToast(`No se pudo guardar el orden de las fotos: ${err.message}`, "error");
+        actualizarMiniaturaFila(p);
+        if (idProductoFotos === id && $("dialogo-fotos").open) renderDialogoFotos();
+        // 422: la galería cambió en otra pestaña; se recarga para mostrar la real.
+        if (err.status === 422) await cargarTodo().catch((e) => mostrarToast(e.message, "error"));
+      }
+    }
+  } finally {
+    guardandoOrden = false;
+  }
+}
+
+hacerOrdenable($("dialogo-fotos"), moverFotoDelDialogo);
+
+// Un Escape que el navegador convierta en "cancel" tampoco cierra el diálogo durante un arrastre.
+$("dialogo-fotos").addEventListener("cancel", (e) => {
+  if (arrastre) e.preventDefault();
+});
+
 $("dialogo-fotos").addEventListener("change", async (e) => {
   const campo = e.target.closest("[data-foto]");
   const archivos = [...(campo?.files ?? [])];
   if (!archivos.length) return;
   campo.disabled = true;
   try {
+    await guardadoDeOrden; // primero el orden pendiente, para no pisarlo al recargar
     const p = await subirFotos(idProductoFotos, archivos);
     mostrarToast(`${archivos.length === 1 ? "Foto agregada" : `${archivos.length} fotos agregadas`} a "${p.nombre}"`);
     await cargarTodo(); // repinta la fila y el diálogo
@@ -258,6 +515,7 @@ async function eliminarFoto(boton) {
   if (!confirm(`¿Eliminar esta foto de "${p.nombre}"?\n\nSi es la principal, la siguiente pasa a ser la principal.`)) return;
   boton.disabled = true;
   try {
+    await guardadoDeOrden; // primero el orden pendiente, para no pisarlo al recargar
     await adminApi(`/api/productos/${p.id}/imagenes/${boton.dataset.eliminarFoto}`, { method: "DELETE" });
     mostrarToast(`Foto de "${p.nombre}" eliminada`);
     await cargarTodo();
@@ -285,11 +543,56 @@ $("tabla").addEventListener("click", (e) => {
   if (guardar) return guardarProducto(fila, guardar);
 });
 
+// ---------- Nuevo producto: vista previa ordenable (RF-19 CA7 y CA8) ----------
+
+// FileList es de solo lectura: el orden elegido vive aquí. Cada `url` es un blob: que se libera al cambiar.
+let fotosNuevas = []; // [{ archivo, url }]
+
+function limpiarVistaPrevia() {
+  for (const foto of fotosNuevas) URL.revokeObjectURL(foto.url);
+  fotosNuevas = [];
+  renderVistaPrevia();
+}
+
+function renderVistaPrevia() {
+  const vista = $("vista-previa-fotos");
+  vista.hidden = !fotosNuevas.length;
+  const demasiadas = fotosNuevas.length > MAX_FOTOS_PRODUCTO;
+  vista.querySelector("[data-aviso-fotos]").textContent = demasiadas
+    ? `Elegiste ${fotosNuevas.length} fotos: el máximo es ${MAX_FOTOS_PRODUCTO}.`
+    : fotosNuevas.length > 1 ? "Arrastra una foto por su asa, o usa las flechas, para cambiar el orden." : "";
+  vista.querySelector("[data-aviso-fotos]").classList.toggle("agotado", demasiadas);
+  vista.querySelector("[data-lista-orden]").innerHTML = fotosNuevas.map(({ archivo, url }, i) => htmlItemOrdenable(
+    i,
+    fotosNuevas.length,
+    htmlFoto({ nombre: archivo.name, imagen_url: url }, { clase: "miniatura w-full", alt: `Foto ${i + 1}: ${archivo.name}` }),
+  )).join("");
+}
+
+hacerOrdenable($("vista-previa-fotos"), (desde, hasta) => {
+  fotosNuevas = moverEnLista(fotosNuevas, desde, hasta);
+  renderVistaPrevia();
+});
+
+// Una selección nueva reemplaza la anterior, como el selector nativo.
+$("form-nuevo").foto.addEventListener("change", (e) => {
+  for (const foto of fotosNuevas) URL.revokeObjectURL(foto.url);
+  fotosNuevas = [...e.target.files].map((archivo) => ({ archivo, url: URL.createObjectURL(archivo) }));
+  renderVistaPrevia();
+});
+
+// form.reset() (tras crear) y cualquier otro reinicio del formulario vacían la vista previa.
+$("form-nuevo").addEventListener("reset", limpiarVistaPrevia);
+
 $("form-nuevo").addEventListener("submit", async (e) => {
   e.preventDefault();
   const form = e.target;
+  if (fotosNuevas.length > MAX_FOTOS_PRODUCTO) {
+    mostrarToast(`Un producto admite como máximo ${MAX_FOTOS_PRODUCTO} fotos: elige menos.`, "error");
+    return;
+  }
   const datos = Object.fromEntries(new FormData(form));
-  const fotos = [...form.foto.files];
+  const fotos = fotosNuevas.map((f) => f.archivo); // en el orden de la vista previa
   delete datos.foto;
   datos.precio = Number(datos.precio);
   datos.stock = Number(datos.stock);

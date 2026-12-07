@@ -84,9 +84,15 @@
           <input name="stock" type="number" required min="0" step="1" value="0" class="campo">
         </label>
         <label class="block sm:col-span-2">
-          <span class="etiqueta-campo">Foto (JPG, PNG, WebP o AVIF, máx. 8 MB; se convierte a WebP). Puedes elegir varias, hasta 10: la primera será la principal.</span>
+          <span class="etiqueta-campo">Foto (JPG, PNG, WebP o AVIF, máx. 8 MB; se convierte a WebP). Puedes elegir varias, hasta 10, y ordenarlas: la primera será la principal.</span>
           <input name="foto" type="file" accept="image/jpeg,image/png,image/webp,image/avif" multiple class="campo">
         </label>
+        <!-- Vista previa ordenable de las fotos elegidas (RF-19 CA7): se suben en este orden. -->
+        <div id="vista-previa-fotos" class="sm:col-span-2" hidden>
+          <p data-aviso-fotos class="meta mb-3 text-sm"></p>
+          <ul data-lista-orden class="grid grid-cols-3 gap-3 sm:grid-cols-5"></ul>
+          <p data-anuncio-orden class="sr-only" aria-live="polite"></p>
+        </div>
         <label class="block sm:col-span-2">
           <span class="etiqueta-campo">o URL de imagen (opcional; sin foto ni URL se genera un placeholder)</span>
           <input name="imagen_url" type="url" maxlength="500" class="campo">
@@ -129,6 +135,8 @@
   <!-- Galería de un producto (RF-18 CA4): se abre desde la miniatura de cada fila. -->
   <dialog id="dialogo-fotos" class="dialogo dialogo-fotos" aria-labelledby="dialogo-fotos-titulo">
     <div id="dialogo-fotos-contenido"></div>
+    <!-- Fuera del contenido que se repinta, para que el lector de pantalla no pierda el aviso (RF-19 CA5). -->
+    <p data-anuncio-orden class="sr-only" aria-live="polite"></p>
   </dialog>
 
   <div id="toast" role="status" aria-live="polite"

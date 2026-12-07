@@ -197,3 +197,20 @@ def test_rf18_hover_de_tarjeta(client):
     reducido = re.search(r"@media \(prefers-reduced-motion: reduce\) \{(.*?)\n  \}", app, re.S)
     assert reducido and "transform: none" in reducido.group(1)
     assert "--sombra-tarjeta:" in texto(client, HOJAS[0])
+
+
+# RF-19 · Fotos ordenables en /admin
+
+
+def test_rf19_estilos_de_la_lista_ordenable(client):
+    app = texto(client, HOJAS[1])
+
+    asa = regla(app, ".asa-arrastre")
+    # Solo el asa desactiva el gesto táctil: la lista se sigue desplazando con el dedo.
+    assert "touch-action: none" in asa and "cursor: grab" in asa
+    assert app.count("touch-action: none") == 1
+    assert "outline: 2px dashed var(--color-acento)" in regla(app, ".hueco-destino")
+    fantasma = regla(app, ".fantasma-arrastre")
+    assert "position: fixed" in fantasma and "pointer-events: none" in fantasma
+    assert "transition" not in fantasma and "animation" not in fantasma  # sin animaciones (movimiento reducido)
+    assert "opacity" in regla(app, ".btn-mover:disabled")
