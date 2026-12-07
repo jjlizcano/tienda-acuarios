@@ -441,6 +441,11 @@ def test_rf18_galeria_exige_token_si_esta_configurado(client, monkeypatch):
     assert subir_varias(client, producto["id"], [jpg()]).status_code == 401
     assert subir_varias(client, producto["id"], [jpg()], headers={"X-Admin-Token": "otro"}).status_code == 401
     assert client.delete(ruta_foto).status_code == 401
+    # RF-19: reordenar también es de admin.
+    ruta_orden = f"/api/productos/{producto['id']}/imagenes/orden"
+    assert client.put(ruta_orden, json={"imagen_ids": [foto["id"]]}).status_code == 401
+    assert client.put(ruta_orden, json={"imagen_ids": [foto["id"]]}, headers={"X-Admin-Token": "otro"}).status_code == 401
+    assert client.put(ruta_orden, json={"imagen_ids": [foto["id"]]}, headers={"X-Admin-Token": TOKEN}).status_code == 200
     assert subir_varias(client, producto["id"], [jpg()], headers={"X-Admin-Token": TOKEN}).status_code == 200
     assert client.delete(ruta_foto, headers={"X-Admin-Token": TOKEN}).status_code == 204
 
@@ -515,3 +520,174 @@ def test_rf18_interfaz_admin_para_la_galeria(client):
     funcion = admin_js[inicio:admin_js.index("\n}\n", inicio)]
     assert funcion.index("confirm(") < funcion.index('method: "DELETE"')
     assert "/imagenes/${boton.dataset.eliminarFoto}" in funcion
+
+
+# RF-19 · Reordenar las fotos arrastrándolas
+
+
+def reordenar(client, producto_id: int, imagen_ids: list[int], **kwargs):
+    return client.put(f"/api/productos/{producto_id}/imagenes/orden", json={"imagen_ids": imagen_ids}, **kwargs)
+
+
+def test_rf19_reordenar_cambia_el_orden_y_la_principal(client):
+    producto = un_producto(client)
+    a, b, c = subir_varias(client, producto["id"], [jpg(), jpg(), jpg()]).json()["imagenes"]
+
+    resp = reordenar(client, producto["id"], [c["id"], a["id"], b["id"]])
+
+    assert resp.status_code == 200
+    assert resp.json()["imagenes"] == [c, a, b]
+    # Un GET aparte: el orden quedó guardado (no se perdió al sincronizar la principal).
+    guardado = client.get(f"/api/productos/{producto['id']}").json()
+    assert guardado["imagenes"] == [c, a, b]
+    assert guardado["imagen_url"] == c["url"]
+    assert next(p for p in client.get("/api/productos").json() if p["id"] == producto["id"])["imagen_url"] == c["url"]
+
+    # Mandar el mismo orden no cambia nada.
+    assert reordenar(client, producto["id"], [c["id"], a["id"], b["id"]]).json()["imagenes"] == [c, a, b]
+
+
+def test_rf19_og_image_usa_la_nueva_principal(client):
+    producto = un_producto(client)
+    a, b = subir_varias(client, producto["id"], [jpg(), jpg()]).json()["imagenes"]
+
+    reordenar(client, producto["id"], [b["id"], a["id"]])
+
+    pagina = client.get(f"/producto/{producto['id']}").text
+    og_image = re.search(r'<meta property="og:image" content="([^"]+)">', pagina).group(1)
+    assert og_image.endswith(b["url"])
+
+
+def test_rf19_reordenar_no_toca_archivos(client):
+    producto = un_producto(client)
+    a, b = subir_varias(client, producto["id"], [jpg(), jpg()]).json()["imagenes"]
+    antes = fotos_guardadas()
+
+    reordenar(client, producto["id"], [b["id"], a["id"]])
+
+    assert fotos_guardadas() == antes
+
+
+def test_rf19_orden_invalido_da_422_sin_cambiar_nada(client):
+    uno, otro = client.get("/api/productos").json()[:2]
+    a, b, c = subir_varias(client, uno["id"], [jpg(), jpg(), jpg()]).json()["imagenes"]
+    (ajena,) = subir_varias(client, otro["id"], [jpg()]).json()["imagenes"]
+
+    invalidos = [
+        [a["id"], a["id"], b["id"]],  # repetido (y falta c)
+        [a["id"], b["id"], c["id"], a["id"]],  # repetido con todas
+        [a["id"], b["id"]],  # falta una
+        [a["id"], b["id"], c["id"], 999_999],  # desconocida
+        [a["id"], b["id"], ajena["id"]],  # de otro producto
+        [],
+    ]
+    for ids in invalidos:
+        resp = reordenar(client, uno["id"], ids)
+        assert resp.status_code == 422, ids
+        assert resp.json()["detail"] == "El orden debe incluir cada foto del producto una sola vez"
+    assert reordenar(client, uno["id"], ["x"]).status_code == 422  # ni siquiera son ids
+
+    assert client.get(f"/api/productos/{uno['id']}").json()["imagenes"] == [a, b, c]
+    assert client.get(f"/api/productos/{otro['id']}").json()["imagenes"] == [ajena]
+
+
+def test_rf19_producto_inexistente_da_404_y_sin_fotos_acepta_lista_vacia(client):
+    assert reordenar(client, 999_999, []).status_code == 404
+
+    producto = un_producto(client)  # los sembrados no tienen fotos propias
+    resp = reordenar(client, producto["id"], [])
+    assert resp.status_code == 200
+    assert resp.json()["imagenes"] == [] and resp.json()["imagen_url"] == producto["imagen_url"]
+
+
+def test_rf19_reordenar_un_producto_inactivo(client):
+    producto = un_producto(client)
+    a, b = subir_varias(client, producto["id"], [jpg(), jpg()]).json()["imagenes"]
+    client.delete(f"/api/productos/{producto['id']}")
+
+    assert reordenar(client, producto["id"], [b["id"], a["id"]]).json()["imagen_url"] == b["url"]
+
+
+def funcion_js(js: str, nombre: str) -> str:
+    inicio = js.index(f"function {nombre}")
+    return js[inicio:js.index("\n}\n", inicio)]
+
+
+def test_rf19_interfaz_para_reordenar_en_el_dialogo(client):
+    admin_html = client.get("/admin").text.replace("\r\n", "\n")
+    admin_js = client.get("/static/js/admin.js").text.replace("\r\n", "\n")
+    comun_js = client.get("/static/js/comun.js").text
+
+    # Un único componente para el diálogo y el formulario.
+    assert admin_js.count("function hacerOrdenable") == 1
+    assert 'hacerOrdenable($("dialogo-fotos"), moverFotoDelDialogo)' in admin_js
+    assert 'hacerOrdenable($("vista-previa-fotos")' in admin_js
+    # CA4: Pointer Events desde el asa, nunca la API nativa de drag and drop.
+    ordenable = funcion_js(admin_js, "hacerOrdenable")
+    assert '"pointerdown"' in ordenable and 'closest("[data-asa]")' in ordenable
+    # El arrastre se sigue en window, aunque el puntero salga de la lista.
+    for evento in ("pointermove", "pointerup", "pointercancel"):
+        assert f'window.addEventListener("{evento}"' in admin_js
+    assert "draggable" not in admin_js and "dragstart" not in admin_js
+    assert "data-desplazable" in funcion_js(admin_js, "renderDialogoFotos")
+    assert "scrollBy" in funcion_js(admin_js, "autodesplazar")
+    # Escape cancela el arrastre (sin cerrar el diálogo).
+    assert 'e.key !== "Escape"' in admin_js and "terminarArrastre(false)" in admin_js
+    assert '$("dialogo-fotos").addEventListener("cancel"' in admin_js
+    # CA5: botones accesibles, desactivados en los extremos, foco retenido y anuncio aria-live.
+    item = funcion_js(admin_js, "htmlItemOrdenable")
+    assert 'aria-label="Mover la foto ${i + 1} antes" ${i === 0 ? "disabled" : ""}' in item
+    assert 'aria-label="Mover la foto ${i + 1} después" ${i === total - 1 ? "disabled" : ""}' in item
+    assert 'i === 0 ? "Principal" : `Foto ${i + 1}`' in funcion_js(admin_js, "etiquetaPosicion")
+    assert ".focus()" in ordenable
+    assert "Foto movida a la posición ${hasta + 1} de ${total}" in ordenable
+    dialogo = admin_html[admin_html.index('<dialog id="dialogo-fotos"'):admin_html.index("</dialog>")]
+    assert 'data-anuncio-orden class="sr-only" aria-live="polite"' in dialogo
+    # El aviso no está dentro del contenido que se repinta.
+    assert dialogo.index("data-anuncio-orden") > dialogo.index('<div id="dialogo-fotos-contenido"></div>')
+    # CA6: guardado automático y optimista, un PUT a la vez, deshacer si falla y recargar con 422.
+    mover = funcion_js(admin_js, "moverFotoDelDialogo")
+    assert mover.index("renderDialogoFotos()") < mover.index("guardarOrdenes()")
+    assert "if (!guardandoOrden)" in mover
+    guardar = funcion_js(admin_js, "guardarOrdenes")
+    assert "while (ordenesPendientes.size)" in guardar
+    assert "/imagenes/orden`" in guardar and 'method: "PUT"' in guardar
+    assert "actualizarMiniaturaFila(p)" in guardar and "renderInventario" not in guardar
+    assert "ordenesConfirmados.get(id)" in guardar and '"error"' in guardar
+    # Cada PUT correcto pasa a ser el punto al que volver, también con otro orden en cola: si el siguiente
+    # falla, se vuelve a lo que tiene el servidor (orden y foto principal), en el diálogo y en la fila.
+    confirmar = "ordenesConfirmados.set(id, { imagenes: actualizado.imagenes, imagen_url: actualizado.imagen_url })"
+    assert guardar.index(confirmar) < guardar.index("if (ordenesPendientes.has(id)) continue;")
+    fallo = guardar[guardar.index("} catch (err) {"):]
+    assert "Object.assign(p, ordenesConfirmados.get(id)" in fallo
+    assert "actualizarMiniaturaFila(p)" in fallo and "renderDialogoFotos()" in fallo
+    assert "err.status === 422" in guardar and "cargarTodo()" in guardar
+    assert "error.status = resp.status" in comun_js
+    # La fila solo cambia su miniatura.
+    assert "boton.outerHTML = htmlBotonFotos(p)" in funcion_js(admin_js, "actualizarMiniaturaFila")
+    # Subir o eliminar espera al orden pendiente, para no pisarlo al recargar.
+    assert "await guardadoDeOrden" in funcion_js(admin_js, "eliminarFoto")
+
+
+def test_rf19_vista_previa_ordenable_al_crear(client):
+    admin_html = client.get("/admin").text
+    admin_js = client.get("/static/js/admin.js").text.replace("\r\n", "\n")
+
+    assert '<div id="vista-previa-fotos"' in admin_html and "data-lista-orden" in admin_html
+    assert "y ordenarlas: la primera será la principal" in admin_html
+    # CA7: array propio de File con URL blob:, pintadas por htmlFoto; una selección nueva reemplaza la anterior.
+    assert "URL.createObjectURL(archivo)" in admin_js
+    assert "fotosNuevas = [...e.target.files].map(" in admin_js
+    vista = funcion_js(admin_js, "renderVistaPrevia")
+    assert "htmlFoto({ nombre: archivo.name, imagen_url: url }" in vista and "htmlItemOrdenable(" in vista
+    # Se liberan las URL al reemplazar la selección y al vaciar el formulario (form.reset()).
+    assert admin_js.count("URL.revokeObjectURL(foto.url)") == 2
+    assert "URL.revokeObjectURL" in funcion_js(admin_js, "limpiarVistaPrevia")
+    assert '$("form-nuevo").addEventListener("reset", limpiarVistaPrevia)' in admin_js
+    # CA8: se suben en el orden de la vista previa; con más de 10 no se crea el producto.
+    inicio = admin_js.index('$("form-nuevo").addEventListener("submit"')
+    manejador = admin_js[inicio:admin_js.index("\n});\n", inicio)]
+    assert "const fotos = fotosNuevas.map((f) => f.archivo)" in manejador
+    assert "form.foto.files" not in manejador
+    assert manejador.index("fotosNuevas.length > MAX_FOTOS_PRODUCTO") < manejador.index('"/api/productos"')
+    assert manejador.index('"/api/productos"') < manejador.index("form.reset()") < manejador.index("subirFotos(p.id, fotos)")
