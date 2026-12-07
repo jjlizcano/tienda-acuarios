@@ -16,7 +16,7 @@ from .config import ADMIN_TOKEN, MEDIA_DIR, STATIC_DIR, URL_PUBLICA, WHATSAPP_NU
 from .database import SessionLocal, get_db, normalizar
 from .imagenes import MAX_BYTES, ImagenInvalida, convertir_a_webp
 from .migraciones import migrar_bd
-from .models import Categoria, Configuracion, Pedido, PedidoItem, Producto
+from .models import Categoria, Configuracion, Pedido, PedidoItem, Producto, ProductoImagen
 from .schemas import (
     CategoriaIn,
     CategoriaOut,
@@ -48,6 +48,7 @@ app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 URL_FOTOS = "/media/productos/"
 DIR_FOTOS = MEDIA_DIR / "productos"
 DIR_FOTOS.mkdir(parents=True, exist_ok=True)
+MAX_FOTOS_PRODUCTO = 10  # fotos de la galería de un producto (RF-18)
 app.mount("/media", StaticFiles(directory=MEDIA_DIR), name="media")
 
 DB = Annotated[Session, Depends(get_db)]
@@ -263,8 +264,11 @@ def exigir_categoria_existente(db: Session, categoria_id: int | None) -> None:
 def crear_producto(datos: ProductoCrear, db: DB):
     exigir_categoria_existente(db, datos.categoria_id)
     valores = datos.model_dump()
-    valores["imagen_url"] = valores["imagen_url"] or imagen_placeholder(datos.nombre)
-    producto = Producto(**valores)
+    url = valores.pop("imagen_url") or imagen_placeholder(datos.nombre)
+    producto = Producto(**valores, imagen_url=url)
+    if not es_placeholder(url):
+        producto.imagenes.append(ProductoImagen(url=url))  # foto principal (RF-18)
+    sincronizar_imagen_principal(producto, placeholder=url)
     db.add(producto)
     try:
         db.commit()
@@ -285,15 +289,20 @@ def actualizar_producto(producto_id: int, cambios: ProductoActualizar, db: DB):
     if producto is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Producto no encontrado")
     exigir_categoria_existente(db, cambios.categoria_id)
-    for campo, valor in cambios.model_dump(exclude_unset=True).items():
+    valores = cambios.model_dump(exclude_unset=True)
+    url = valores.pop("imagen_url", None)
+    for campo, valor in valores.items():
         if valor is None:
             continue  # ningún campo del producto admite nulos
         setattr(producto, campo, valor)
+    # imagen_url reemplaza la foto principal; las demás fotos se conservan (RF-18 CA3).
+    anterior = poner_imagen_principal(producto, url) if url is not None else None
     try:
         db.commit()
     except IntegrityError:
         db.rollback()
         raise HTTPException(status.HTTP_409_CONFLICT, "Ya existe un producto con ese nombre")
+    borrar_fotos_huerfanas(producto, [anterior])
     db.refresh(producto)  # la relación categoria puede haber cambiado
     return producto
 
@@ -307,6 +316,71 @@ def borrar_foto_subida(imagen_url: str) -> None:
         ruta.unlink(missing_ok=True)
 
 
+# ---------- Galería de fotos (RF-18) ----------
+
+
+def sincronizar_imagen_principal(producto: Producto, placeholder: str | None = None) -> None:
+    """Compacta el orden de la galería y deja `imagen_url` igual a la primera foto.
+
+    Sin fotos, `imagen_url` pasa al `placeholder` dado o al de placehold.co con el nombre. Así el
+    catálogo, el carrito y og:image siguen leyendo solo `imagen_url` (RF-18 CA3).
+    """
+    for orden, imagen in enumerate(producto.imagenes):
+        imagen.orden = orden
+    if producto.imagenes:
+        producto.imagen_url = producto.imagenes[0].url
+    else:
+        producto.imagen_url = placeholder or imagen_placeholder(producto.nombre)
+
+
+def poner_imagen_principal(producto: Producto, url: str) -> str | None:
+    """Reemplaza la foto principal por `url`; si `url` es un placeholder, la quita.
+
+    Devuelve la URL que deja de usarse, para borrar su archivo después del commit.
+    """
+    if es_placeholder(url):
+        quitada = producto.imagenes.pop(0) if producto.imagenes else None
+        sincronizar_imagen_principal(producto, placeholder=url or None)
+        return quitada.url if quitada else None
+    if not producto.imagenes:
+        producto.imagenes.append(ProductoImagen(url=url))
+        sincronizar_imagen_principal(producto)
+        return None
+    anterior = producto.imagenes[0].url
+    producto.imagenes[0].url = url
+    sincronizar_imagen_principal(producto)
+    return anterior if anterior != url else None
+
+
+def borrar_fotos_huerfanas(producto: Producto, urls: list[str | None]) -> None:
+    """Tras el commit, borra de MEDIA_DIR los archivos que ya no usa ninguna foto del producto."""
+    vigentes = {imagen.url for imagen in producto.imagenes}
+    for url in urls:
+        if url and url not in vigentes:
+            borrar_foto_subida(url)
+
+
+def leer_y_convertir(archivo: UploadFile, con_nombre: bool = False) -> bytes:
+    """Lee la subida, aplica el límite de 8 MB y la convierte a WebP (RF-12); errores 413/422."""
+    prefijo = f"{archivo.filename}: " if con_nombre and archivo.filename else ""
+    datos = archivo.file.read(MAX_BYTES + 1)
+    if len(datos) > MAX_BYTES:
+        raise HTTPException(
+            status.HTTP_413_CONTENT_TOO_LARGE, f"{prefijo}La imagen pesa más de 8 MB"
+        )
+    try:
+        return convertir_a_webp(datos)
+    except ImagenInvalida as err:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"{prefijo}{err}") from None
+
+
+def guardar_webp(producto_id: int, webp: bytes) -> str:
+    """Escribe la foto con un nombre generado por el servidor (el del cliente se ignora)."""
+    nombre = f"{producto_id}-{secrets.token_hex(8)}.webp"
+    (DIR_FOTOS / nombre).write_bytes(webp)
+    return f"{URL_FOTOS}{nombre}"
+
+
 @app.post(
     "/api/productos/{producto_id}/imagen",
     response_model=ProductoOut,
@@ -318,30 +392,73 @@ def subir_imagen_producto(producto_id: int, db: DB, archivo: Annotated[UploadFil
     if producto is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Producto no encontrado")
 
-    datos = archivo.file.read(MAX_BYTES + 1)
-    if len(datos) > MAX_BYTES:
-        raise HTTPException(
-            status.HTTP_413_CONTENT_TOO_LARGE, "La imagen pesa más de 8 MB"
-        )
-    try:
-        webp = convertir_a_webp(datos)
-    except ImagenInvalida as err:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(err)) from None
-
-    # El nombre lo genera el servidor: el del cliente se ignora.
-    nombre = f"{producto.id}-{secrets.token_hex(8)}.webp"
-    (DIR_FOTOS / nombre).write_bytes(webp)
-    anterior = producto.imagen_url
-    producto.imagen_url = f"{URL_FOTOS}{nombre}"
+    url = guardar_webp(producto.id, leer_y_convertir(archivo))
+    # Reemplaza la foto principal; el resto de la galería se conserva (RF-18 CA3).
+    anterior = poner_imagen_principal(producto, url)
     try:
         db.commit()
     except Exception:
         db.rollback()
-        (DIR_FOTOS / nombre).unlink(missing_ok=True)
+        borrar_foto_subida(url)
         raise
-    borrar_foto_subida(anterior)
+    borrar_fotos_huerfanas(producto, [anterior])
     db.refresh(producto)
     return producto
+
+
+@app.post(
+    "/api/productos/{producto_id}/imagenes",
+    response_model=ProductoOut,
+    dependencies=[Depends(requiere_admin)],
+)
+def agregar_imagenes_producto(
+    producto_id: int, db: DB, archivos: Annotated[list[UploadFile], File()]
+):
+    """Añade varias fotos al final de la galería (RF-18 CA4): o se guardan todas o ninguna."""
+    producto = db.get(Producto, producto_id)
+    if producto is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Producto no encontrado")
+    if len(producto.imagenes) + len(archivos) > MAX_FOTOS_PRODUCTO:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            f"Un producto admite como máximo {MAX_FOTOS_PRODUCTO} fotos "
+            f"(tiene {len(producto.imagenes)} y se enviaron {len(archivos)})",
+        )
+
+    # Primero se valida y convierte todo en memoria: si un archivo falla, no se escribe nada.
+    webps = [leer_y_convertir(archivo, con_nombre=True) for archivo in archivos]
+    urls = [guardar_webp(producto.id, webp) for webp in webps]
+    producto.imagenes.extend(ProductoImagen(url=url) for url in urls)
+    sincronizar_imagen_principal(producto)
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        for url in urls:
+            borrar_foto_subida(url)
+        raise
+    db.refresh(producto)
+    return producto
+
+
+@app.delete(
+    "/api/productos/{producto_id}/imagenes/{imagen_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(requiere_admin)],
+)
+def eliminar_imagen_producto(producto_id: int, imagen_id: int, db: DB) -> None:
+    """Quita una foto de la galería (RF-18 CA4); si era la principal, pasa la siguiente."""
+    producto = db.get(Producto, producto_id)
+    if producto is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Producto no encontrado")
+    imagen = next((i for i in producto.imagenes if i.id == imagen_id), None)
+    if imagen is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Foto no encontrada")
+    url = imagen.url  # se lee antes del commit: después, la fila ya no existe
+    producto.imagenes.remove(imagen)  # delete-orphan borra la fila
+    sincronizar_imagen_principal(producto)
+    db.commit()
+    borrar_fotos_huerfanas(producto, [url])
 
 
 @app.delete(

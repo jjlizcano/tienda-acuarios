@@ -189,6 +189,7 @@ function renderCatalogo() {
 const RUTA_PRODUCTO = /^\/producto\/(\d+)\/?$/;
 const TITULO_TIENDA = "Acuaviver · Tienda de Acuariofilia";
 let productoEnDetalle = null;
+let indiceFoto = 0; // foto visible de la galería del detalle (RF-18 CA5)
 
 function idProductoEnRuta() {
   const coincidencia = location.pathname.match(RUTA_PRODUCTO);
@@ -203,20 +204,29 @@ function detalleAbierto() {
   return !$("detalle").classList.contains("hidden");
 }
 
+let peticionDetalle = 0;
+
 /** Abre el detalle; desde el catálogo añade /producto/<id> al historial ("Atrás" lo cierra). */
 async function abrirDetalle(id, desdeCatalogo = false) {
+  const peticion = ++peticionDetalle;
   let producto;
   try {
     producto = await api(`/api/productos/${id}`); // stock y precio al día
   } catch (err) {
+    if (peticion !== peticionDetalle) return;
     mostrarToast(`Producto no disponible: ${err.message}`, "error");
     if (idProductoEnRuta() !== null) history.replaceState(null, "", "/");
     ocultarDetalle();
     return;
   }
+  // Una respuesta que llega tarde (se abrió otro producto o se cerró el detalle) no repinta ni
+  // devuelve la galería a la primera foto.
+  if (peticion !== peticionDetalle) return;
   if (desdeCatalogo) history.pushState({ detalle: id }, "", `/producto/${id}`);
   productoEnDetalle = producto;
+  indiceFoto = 0; // cada producto abre en su primera foto
   renderDetalle();
+  precargarFotos(producto);
   document.title = `${producto.nombre} · Acuaviver`;
   $("detalle").classList.replace("hidden", "flex");
   document.body.classList.add("overflow-hidden");
@@ -224,6 +234,7 @@ async function abrirDetalle(id, desdeCatalogo = false) {
 }
 
 function ocultarDetalle() {
+  peticionDetalle++; // descarta un detalle que aún se esté cargando
   productoEnDetalle = null;
   document.title = TITULO_TIENDA;
   $("detalle").classList.replace("flex", "hidden");
@@ -253,6 +264,49 @@ async function cargarConfiguracion() {
   if (productoEnDetalle && detalleAbierto()) renderDetalle(); // el detalle pudo abrirse antes
 }
 
+// ---------- Galería del detalle (RF-18 CA5) ----------
+
+function fotosDetalle() {
+  return productoEnDetalle?.imagenes ?? [];
+}
+
+/** La foto visible; sin galería, la principal (o el placeholder) como hasta ahora. */
+function fotoDetalleHTML() {
+  const p = productoEnDetalle;
+  const foto = fotosDetalle()[indiceFoto];
+  return htmlFoto(foto ? { ...p, imagen_url: foto.url } : p);
+}
+
+const SVG_ANTERIOR = `<svg class="size-5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M11.78 5.22a.75.75 0 0 1 0 1.06L8.06 10l3.72 3.72a.75.75 0 1 1-1.06 1.06l-4.25-4.25a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0Z" clip-rule="evenodd"/></svg>`;
+const SVG_SIGUIENTE = `<svg class="size-5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.22 5.22a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06-1.06L11.94 10 8.22 6.28a.75.75 0 0 1 0-1.06Z" clip-rule="evenodd"/></svg>`;
+
+/** Flechas e indicador, solo con 2 o más fotos. */
+function htmlControlesGaleria() {
+  const total = fotosDetalle().length;
+  if (total < 2) return "";
+  return `
+    <button type="button" data-galeria="-1" aria-label="Foto anterior" class="galeria-flecha">${SVG_ANTERIOR}</button>
+    <button type="button" data-galeria="1" aria-label="Foto siguiente" class="galeria-flecha">${SVG_SIGUIENTE}</button>
+    <p id="galeria-indicador" class="galeria-indicador" aria-live="polite">${indiceFoto + 1} / ${total}</p>`;
+}
+
+/** Navegación cíclica: de la última foto a la primera y al revés. Solo cambia la foto, no todo el detalle. */
+function moverGaleria(paso) {
+  const total = fotosDetalle().length;
+  if (total < 2) return;
+  indiceFoto = (indiceFoto + paso + total) % total;
+  $("galeria-foto").innerHTML = fotoDetalleHTML();
+  $("galeria-indicador").textContent = `${indiceFoto + 1} / ${total}`;
+}
+
+/** Descarga las demás fotos al abrir el detalle, para que el cambio con las flechas no parpadee. */
+function precargarFotos(p) {
+  for (const foto of (p.imagenes ?? []).slice(1)) {
+    const img = new Image();
+    img.src = foto.url;
+  }
+}
+
 function renderDetalle() {
   const p = productoEnDetalle;
   const agotado = p.stock <= 0;
@@ -262,8 +316,11 @@ function renderDetalle() {
       <svg class="size-5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z"/></svg>
     </button>
     <div class="grid sm:grid-cols-2 sm:items-center">
-      <div class="imagen-producto sm:m-5 sm:mr-0 sm:rounded-[10px]">
-        ${htmlFoto(p)}
+      <div class="galeria sm:m-5 sm:mr-0">
+        <div id="galeria-foto" class="imagen-producto sm:rounded-[10px]">
+          ${fotoDetalleHTML()}
+        </div>
+        ${htmlControlesGaleria()}
       </div>
       <div class="flex flex-col gap-3 p-5 sm:p-6 sm:pt-14">
         <p class="meta text-xs">${escaparHTML(p.categoria)}</p>
@@ -397,8 +454,17 @@ $("abrir-carrito").addEventListener("click", () => abrirCarrito(true));
 $("cerrar-carrito").addEventListener("click", () => abrirCarrito(false));
 $("overlay").addEventListener("click", () => abrirCarrito(false));
 document.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape") return;
   const carritoAbierto = !$("carrito").classList.contains("translate-x-full");
+  // Flechas del teclado: galería del detalle (RF-18 CA5), salvo escribiendo o con el carrito abierto.
+  const paso = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+  if (paso) {
+    const escribiendo = e.target instanceof Element && e.target.closest("input, textarea, select, [contenteditable]");
+    if (!detalleAbierto() || carritoAbierto || escribiendo || fotosDetalle().length < 2) return;
+    e.preventDefault();
+    moverGaleria(paso);
+    return;
+  }
+  if (e.key !== "Escape") return;
   if (!carritoAbierto && detalleAbierto()) cerrarDetalle();
   else abrirCarrito(false);
 });
@@ -406,6 +472,8 @@ $("form-pedido").addEventListener("submit", finalizarPedido);
 
 $("detalle").addEventListener("click", (e) => {
   if (e.target === e.currentTarget || e.target.closest("[data-cerrar-detalle]")) return cerrarDetalle();
+  const flecha = e.target.closest("[data-galeria]");
+  if (flecha) return moverGaleria(Number(flecha.dataset.galeria));
   if (e.target.closest("[data-agregar-detalle]")) return agregarAlCarrito(productoEnDetalle);
   if (e.target.closest("[data-compartir]")) return compartirProducto();
   if (e.target.closest("[data-ver-carrito]")) {
