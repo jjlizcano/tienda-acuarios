@@ -1,15 +1,6 @@
 "use strict";
 
 const CLAVE_CARRITO = "acuarios.carrito";
-// Iconos de las 5 categorías base; las demás (sembradas o creadas desde /admin) usan el genérico.
-const ICONOS = {
-  "Iluminación": "💡", "Filtros": "🌀", "Sustratos": "🪨", "Acondicionadores": "💧", "Accesorios": "🧰",
-};
-const ICONO_POR_DEFECTO = "🐟";
-
-function iconoCategoria(nombre) {
-  return ICONOS[nombre] ?? ICONO_POR_DEFECTO;
-}
 
 const estado = {
   categoria: "",
@@ -100,7 +91,7 @@ function renderCarrito() {
   }
   lista.innerHTML = items.map((i) => `
     <li class="flex gap-3 py-4">
-      <img src="${escaparHTML(i.imagen_url)}" alt="" class="miniatura w-20 shrink-0 self-start">
+      ${htmlFoto(i, { clase: "miniatura w-16 shrink-0 self-start", alt: "" })}
       <div class="min-w-0 flex-1">
         <p class="truncate text-sm font-semibold">${escaparHTML(i.nombre)}</p>
         <p class="meta num text-xs">${cop(i.precio)} c/u</p>
@@ -132,7 +123,7 @@ async function cargarCategorias() {
   const nav = $("categorias");
   nav.innerHTML = ["", ...categorias.map((c) => c.nombre)].map((nombre) => `
     <button type="button" data-categoria="${escaparHTML(nombre)}" class="chip">
-      ${nombre ? `${iconoCategoria(nombre)} ${escaparHTML(nombre)}` : "Todos"}
+      ${nombre ? escaparHTML(nombre) : "Todos"}
     </button>`).join("");
   marcarCategoriaActiva();
 }
@@ -171,20 +162,20 @@ function renderCatalogo() {
     return `
     <article class="tarjeta flex min-w-0 flex-col">
       <a href="/producto/${p.id}" data-detalle="${p.id}" class="imagen-producto" tabindex="-1">
-        <img src="${escaparHTML(p.imagen_url)}" alt="${escaparHTML(p.nombre)}" loading="lazy">
+        ${htmlFoto(p, { lazy: true })}
       </a>
       <div class="flex flex-1 flex-col p-3 sm:p-4">
         <p class="meta truncate text-xs">${escaparHTML(p.categoria)}</p>
         <h3 class="mt-1 line-clamp-2 text-sm font-semibold leading-snug sm:text-base">
           <a href="/producto/${p.id}" data-detalle="${p.id}" class="nombre-producto">${escaparHTML(p.nombre)}</a>
         </h3>
-        <p class="meta mt-1 hidden text-sm sm:line-clamp-2">${escaparHTML(p.descripcion)}</p>
-        <div class="mt-auto pt-3">
-          <p class="precio text-base sm:text-lg">${cop(p.precio)}</p>
-          <p class="num text-xs ${agotado ? "agotado" : "disponible"}">
+        <p class="descripcion-tarjeta mt-1 line-clamp-2">${escaparHTML(p.descripcion)}</p>
+        <div class="mt-auto pt-4">
+          <p class="precio text-xl leading-7">${cop(p.precio)}</p>
+          <p class="stock mt-1 ${agotado ? "agotado" : "disponible"}">
             ${agotado ? "Agotado" : `${p.stock} disponibles`}
           </p>
-          <button type="button" data-agregar="${p.id}" ${agotado ? "disabled" : ""} class="btn btn-primario mt-3 w-full">
+          <button type="button" data-agregar="${p.id}" ${agotado ? "disabled" : ""} class="btn btn-contorno mt-3 w-full">
             Agregar
           </button>
         </div>
@@ -196,7 +187,7 @@ function renderCatalogo() {
 // ---------- Detalle de producto (RF-13) ----------
 
 const RUTA_PRODUCTO = /^\/producto\/(\d+)\/?$/;
-const TITULO_TIENDA = "Arrecife · Tienda de Acuariofilia";
+const TITULO_TIENDA = "Acuaviver · Tienda de Acuariofilia";
 let productoEnDetalle = null;
 
 function idProductoEnRuta() {
@@ -226,7 +217,7 @@ async function abrirDetalle(id, desdeCatalogo = false) {
   if (desdeCatalogo) history.pushState({ detalle: id }, "", `/producto/${id}`);
   productoEnDetalle = producto;
   renderDetalle();
-  document.title = `${producto.nombre} · Arrecife`;
+  document.title = `${producto.nombre} · Acuaviver`;
   $("detalle").classList.replace("hidden", "flex");
   document.body.classList.add("overflow-hidden");
   $("detalle-contenido").querySelector("[data-cerrar-detalle]").focus();
@@ -272,7 +263,7 @@ function renderDetalle() {
     </button>
     <div class="grid sm:grid-cols-2 sm:items-center">
       <div class="imagen-producto sm:m-5 sm:mr-0 sm:rounded-[10px]">
-        <img src="${escaparHTML(p.imagen_url)}" alt="${escaparHTML(p.nombre)}">
+        ${htmlFoto(p)}
       </div>
       <div class="flex flex-col gap-3 p-5 sm:p-6 sm:pt-14">
         <p class="meta text-xs">${escaparHTML(p.categoria)}</p>
@@ -280,7 +271,7 @@ function renderDetalle() {
         <p class="meta whitespace-pre-line text-sm">${escaparHTML(p.descripcion)}</p>
         <div class="pt-2">
           <p class="precio text-2xl">${cop(p.precio)}</p>
-          <p class="num text-sm ${agotado ? "agotado" : "disponible"}">
+          <p class="stock mt-1 ${agotado ? "agotado" : "disponible"}">
             ${agotado ? "Agotado" : `${p.stock} disponibles`}
           </p>
         </div>
