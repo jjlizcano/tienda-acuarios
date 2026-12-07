@@ -35,7 +35,9 @@ async function api(url, opciones = {}) {
     else if (Array.isArray(detalle)) {
       mensaje = detalle.map((d) => d.msg.replace(/^Value error, /, "")).join(" · ");
     }
-    throw new Error(mensaje);
+    const error = new Error(mensaje);
+    error.status = resp.status; // p. ej. para recargar los datos ante un 422 (RF-19)
+    throw error;
   }
   return datos;
 }

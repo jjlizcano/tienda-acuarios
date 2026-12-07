@@ -22,6 +22,7 @@ from .schemas import (
     CategoriaOut,
     ConfiguracionActualizar,
     ConfiguracionOut,
+    OrdenImagenes,
     PedidoIn,
     PedidoItemOut,
     PedidoOut,
@@ -437,6 +438,37 @@ def agregar_imagenes_producto(
         for url in urls:
             borrar_foto_subida(url)
         raise
+    db.refresh(producto)
+    return producto
+
+
+@app.put(
+    "/api/productos/{producto_id}/imagenes/orden",
+    response_model=ProductoOut,
+    dependencies=[Depends(requiere_admin)],
+)
+def reordenar_imagenes_producto(producto_id: int, datos: OrdenImagenes, db: DB):
+    """Cambia el orden de la galería (RF-19); la primera foto pasa a ser la principal.
+
+    La lista tiene que traer cada foto del producto una sola vez: si no, 422 sin cambiar nada.
+    No crea ni borra archivos.
+    """
+    producto = db.get(Producto, producto_id)
+    if producto is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Producto no encontrado")
+    ids = datos.imagen_ids
+    if len(ids) != len(set(ids)) or set(ids) != {imagen.id for imagen in producto.imagenes}:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "El orden debe incluir cada foto del producto una sola vez",
+        )
+    # Se ordena la propia lista: sincronizar_imagen_principal reescribe `orden` según la posición
+    # en ella, así que cambiar solo los campos `orden` devolvería el orden anterior. sort() no
+    # quita ni añade elementos, así que no activa delete-orphan.
+    posicion = {imagen_id: n for n, imagen_id in enumerate(ids)}
+    producto.imagenes.sort(key=lambda imagen: posicion[imagen.id])
+    sincronizar_imagen_principal(producto)
+    db.commit()
     db.refresh(producto)
     return producto
 

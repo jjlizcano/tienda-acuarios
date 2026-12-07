@@ -355,6 +355,46 @@
   /* Navegadores antiguos no heredan variables en ::backdrop: valor de respaldo igual a --color-velo. */
   .dialogo-fotos::backdrop { background: var(--color-velo, rgb(15 23 42 / 0.45)); }
 
+  /* Fotos ordenables (RF-19), en el diálogo y en "Nuevo producto". Solo el asa bloquea el gesto
+     táctil del navegador: fuera de ella, la lista se sigue desplazando con el dedo. */
+  .asa-arrastre {
+    position: absolute;
+    top: var(--esp-1);
+    left: var(--esp-1);
+    display: grid;
+    place-items: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    border: var(--borde);
+    border-radius: var(--radio-sm);
+    background: var(--color-superficie);
+    color: var(--color-texto-2);
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+  }
+  .asa-arrastre:hover { color: var(--color-acento); border-color: var(--color-borde-fuerte); }
+  .btn-mover:disabled { opacity: 0.35; cursor: default; background: none; }
+  /* El sitio que ocupará la foto al soltarla. */
+  .hueco-destino {
+    outline: 2px dashed var(--color-acento);
+    outline-offset: 2px;
+    border-radius: var(--radio-sm);
+  }
+  .hueco-destino > * { opacity: 0.3; }
+  /* La copia que sigue al puntero: fija, sin eventos, por encima del resto. Sin animaciones. */
+  .fantasma-arrastre {
+    position: fixed;
+    z-index: 60;
+    margin: 0;
+    pointer-events: none;
+    list-style: none;
+    border-radius: var(--radio-sm);
+    background: var(--color-superficie);
+    box-shadow: var(--sombra-flotante);
+    cursor: grabbing;
+  }
+
   /* ---------- Tienda: carrito ---------- */
   .cajon {
     background: var(--color-superficie);
