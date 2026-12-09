@@ -109,7 +109,8 @@ function renderInventario() {
         <button type="button" data-guardar class="${BOTON_TABLA} btn-secundario">Guardar</button>
         ${p.activo
           ? `<button type="button" data-eliminar class="${BOTON_TABLA} btn-peligro">Eliminar</button>`
-          : `<button type="button" data-reactivar class="${BOTON_TABLA} btn-secundario disponible">Reactivar</button>`}
+          : `<button type="button" data-reactivar class="${BOTON_TABLA} btn-secundario disponible">Reactivar</button>
+             <button type="button" data-eliminar-definitivo class="${BOTON_TABLA} btn-peligro-solido">Eliminar definitivamente</button>`}
       </td>
     </tr>`).join("");
 }
@@ -148,6 +149,54 @@ async function eliminarProducto(fila, boton) {
     boton.disabled = false;
   }
 }
+
+// ---------- Eliminación definitiva (RF-20) ----------
+
+let productoAEliminar = null; // { id, nombre } del diálogo abierto
+let eliminando = false; // con la petición en curso, el diálogo no se cierra
+
+function abrirEliminarDefinitivo(fila) {
+  productoAEliminar = { id: Number(fila.dataset.id), nombre: fila.dataset.nombre };
+  $("dialogo-eliminar-nombre").textContent = productoAEliminar.nombre;
+  $("dialogo-eliminar").showModal();
+}
+
+async function eliminarDefinitivo() {
+  const { id, nombre } = productoAEliminar;
+  const boton = $("confirmar-eliminar");
+  eliminando = true;
+  boton.disabled = true;
+  try {
+    await guardadoDeOrden; // que no quede un PUT de fotos pendiente de este producto
+    await adminApi(`/api/productos/${id}/definitivo`, { method: "DELETE" });
+    // Solo se quita su fila: no se pierde lo que se esté editando en las demás.
+    estado.productos = estado.productos.filter((p) => p.id !== id);
+    document.querySelector(`#tabla tr[data-id="${id}"]`)?.remove();
+    renderCategorias(); // contadores de productos
+    $("dialogo-eliminar").close();
+    mostrarToast(`"${nombre}" eliminado definitivamente`);
+  } catch (err) {
+    $("dialogo-eliminar").close(); // el toast quedaría detrás del diálogo modal
+    mostrarToast(err.message, "error");
+    // 404: ya se eliminó desde otra pestaña.
+    if (err.status === 404) await cargarTodo().catch((e) => mostrarToast(e.message, "error"));
+  } finally {
+    eliminando = false;
+    boton.disabled = false;
+  }
+}
+
+$("confirmar-eliminar").addEventListener("click", eliminarDefinitivo);
+
+$("dialogo-eliminar").addEventListener("click", (e) => {
+  // "Cancelar" o un clic en el fondo.
+  const cancelar = e.target === e.currentTarget || e.target.closest("[data-cancelar-eliminar]");
+  if (cancelar && !eliminando) $("dialogo-eliminar").close();
+});
+
+$("dialogo-eliminar").addEventListener("cancel", (e) => {
+  if (eliminando) e.preventDefault();
+});
 
 async function reactivarProducto(fila, boton) {
   boton.disabled = true;
@@ -537,6 +586,7 @@ $("tabla").addEventListener("click", (e) => {
   if (e.target.closest("[data-fotos]")) return abrirFotos(Number(fila.dataset.id));
   const eliminar = e.target.closest("[data-eliminar]");
   if (eliminar) return eliminarProducto(fila, eliminar);
+  if (e.target.closest("[data-eliminar-definitivo]")) return abrirEliminarDefinitivo(fila);
   const reactivar = e.target.closest("[data-reactivar]");
   if (reactivar) return reactivarProducto(fila, reactivar);
   const guardar = e.target.closest("[data-guardar]");
