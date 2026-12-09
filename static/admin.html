@@ -40,7 +40,7 @@
     <!-- Inventario -->
     <section id="panel-inventario" role="tabpanel" aria-labelledby="pestana-inventario">
       <h2 class="text-lg font-bold">Inventario</h2>
-      <p class="meta mb-4 mt-1 text-sm">Los productos eliminados quedan <span class="agotado font-semibold">inactivos</span>: no se ven en la tienda, los pedidos anteriores se conservan y puedes reactivarlos.</p>
+      <p class="meta mb-4 mt-1 text-sm">Los productos eliminados quedan <span class="agotado font-semibold">inactivos</span>: no se ven en la tienda, los pedidos anteriores se conservan y puedes reactivarlos. Un producto inactivo que nunca se haya pedido también se puede eliminar definitivamente.</p>
       <div class="panel overflow-hidden">
         <div class="tabla-contenedor">
           <table class="tabla min-w-[760px]">
@@ -137,6 +137,19 @@
     <div id="dialogo-fotos-contenido"></div>
     <!-- Fuera del contenido que se repinta, para que el lector de pantalla no pierda el aviso (RF-19 CA5). -->
     <p data-anuncio-orden class="sr-only" aria-live="polite"></p>
+  </dialog>
+
+  <!-- Confirmación de la eliminación definitiva (RF-20 CA6). El foco empieza en "Cancelar". -->
+  <dialog id="dialogo-eliminar" class="dialogo dialogo-eliminar" aria-labelledby="dialogo-eliminar-titulo" aria-describedby="dialogo-eliminar-aviso">
+    <div class="p-5">
+      <h2 id="dialogo-eliminar-titulo" class="text-lg font-bold">Eliminar definitivamente</h2>
+      <p id="dialogo-eliminar-nombre" class="mt-2 break-words font-semibold"></p>
+      <p id="dialogo-eliminar-aviso" class="aviso-error mt-3 p-3 text-sm">Esta acción es irreversible: borra el producto y también sus fotos.</p>
+      <div class="mt-5 flex flex-wrap justify-end gap-3">
+        <button type="button" data-cancelar-eliminar autofocus class="btn btn-secundario">Cancelar</button>
+        <button type="button" id="confirmar-eliminar" class="btn btn-peligro-solido">Eliminar definitivamente</button>
+      </div>
+    </div>
   </dialog>
 
   <div id="toast" role="status" aria-live="polite"

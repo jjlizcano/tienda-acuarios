@@ -29,6 +29,8 @@ class Producto(Base):
     __table_args__ = (
         CheckConstraint("precio > 0", name="ck_precio_positivo"),
         CheckConstraint("stock >= 0", name="ck_stock_no_negativo"),
+        # AUTOINCREMENT: el id de un producto eliminado no se reutiliza (RF-20).
+        {"sqlite_autoincrement": True},
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -59,7 +61,7 @@ class ProductoImagen(Base):
     __tablename__ = "producto_imagenes"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    # Sin ON DELETE: los productos nunca se borran (RF-10).
+    # Sin ON DELETE: la cascada de Producto.imagenes las borra con el producto (RF-20).
     producto_id: Mapped[int] = mapped_column(
         ForeignKey("productos.id", name="fk_producto_imagenes_producto_id"), index=True
     )
