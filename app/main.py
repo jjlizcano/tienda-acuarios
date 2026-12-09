@@ -510,6 +510,47 @@ def eliminar_producto(producto_id: int, db: DB) -> None:
     db.commit()
 
 
+PRODUCTO_CON_PEDIDOS = (
+    "No se puede eliminar: el producto aparece en pedidos. "
+    "Déjalo desactivado para conservar el historial"
+)
+
+
+@app.delete(
+    "/api/productos/{producto_id}/definitivo",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(requiere_admin)],
+)
+def eliminar_producto_definitivo(producto_id: int, db: DB) -> None:
+    """Borra la fila, la galería y sus archivos (RF-20). Es irreversible.
+
+    Da 409 si el producto sigue activo o si tiene pedidos, porque sus líneas apuntan a él.
+    """
+    producto = db.get(Producto, producto_id)
+    if producto is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Producto no encontrado")
+    if producto.activo:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "El producto está activo. Desactívalo antes de eliminarlo definitivamente",
+        )
+    if db.scalar(select(PedidoItem.id).where(PedidoItem.producto_id == producto_id).limit(1)):
+        raise HTTPException(status.HTTP_409_CONFLICT, PRODUCTO_CON_PEDIDOS)
+
+    urls = {imagen.url for imagen in producto.imagenes} | {producto.imagen_url}
+    db.delete(producto)  # la cascada de `imagenes` borra las filas de producto_imagenes
+    try:
+        db.commit()
+    except IntegrityError:  # entró un pedido entre la comprobación y el borrado
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, PRODUCTO_CON_PEDIDOS) from None
+
+    # Los archivos se borran después del commit, salvo los que use otro producto.
+    en_uso = set(db.scalars(select(ProductoImagen.url).where(ProductoImagen.url.in_(urls))))
+    for url in urls - en_uso:
+        borrar_foto_subida(url)
+
+
 # ---------- Configuración (RF-14) ----------
 
 
