@@ -419,6 +419,22 @@
   }
   .asa-arrastre:hover { color: var(--color-acento); border-color: var(--color-borde-fuerte); }
   .btn-mover:disabled { opacity: 0.35; cursor: default; background: none; }
+  /* Quitar una foto de la vista previa de "Nuevo producto" (RF-19 CA10): frente al asa, siempre visible. */
+  .btn-quitar-foto {
+    position: absolute;
+    top: var(--esp-1);
+    right: var(--esp-1);
+    display: grid;
+    place-items: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    border: var(--borde);
+    border-radius: var(--radio-sm);
+    background: var(--color-superficie);
+    color: var(--color-peligro);
+    cursor: pointer;
+  }
+  .btn-quitar-foto:hover { border-color: var(--color-peligro); }
   /* El sitio que ocupará la foto al soltarla. */
   .hueco-destino {
     outline: 2px dashed var(--color-acento);
