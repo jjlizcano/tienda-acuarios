@@ -701,7 +701,8 @@ async function guardarOrdenes() {
         ordenesConfirmados.set(id, { imagenes: actualizado.imagenes, imagen_url: actualizado.imagen_url });
         if (ordenesPendientes.has(id)) continue; // ya hay otro orden: se envía en la siguiente vuelta
         ordenesConfirmados.delete(id);
-        Object.assign(p, actualizado);
+        // Solo las fotos: la respuesta puede ser anterior a un "Guardar cambios" y traer datos viejos.
+        Object.assign(p, { imagenes: actualizado.imagenes, imagen_url: actualizado.imagen_url });
         actualizarMiniaturaFila(p);
       } catch (err) {
         ordenesPendientes.delete(id);
