@@ -226,13 +226,17 @@ def test_rf18_transicion_espera_la_foto_y_descarta_cambios_viejos(client):
     assert '<div class="foto-capa">${fotoDetalleHTML()}</div>' in funcion("renderDetalle")
     fundir = funcion("fundirFoto")
     assert "const cambio = ++cambioFoto;" in fundir
-    # Quita las capas a medias, así que los clics seguidos no las acumulan.
-    assert 'querySelectorAll(".foto-entrante, .foto-saliente")) capa.remove()' in fundir
+    # Con clics seguidos conserva la capa que más se ve (sin parpadeo) y quita las demás.
+    assert "[...marco.children].sort((a, b) => opacidad(b) - opacidad(a))" in fundir
+    assert "for (const capa of sobrantes) capa.remove();" in fundir
+    assert 'anterior.classList.remove("foto-saliente")' in fundir
     # Primero decodifica (o falla), luego descarta si quedó viejo y solo entonces hace el cambio.
     decodificar = fundir.index('await entrante.querySelector("img")?.decode().catch(() => {});')
     descartar = fundir.index("if (cambio !== cambioFoto || !entrante.isConnected) return;")
     mostrar = fundir.index('entrante.classList.remove("foto-entrante")')
     assert decodificar < descartar < mostrar
     # La anterior se retira al acabar su transición, o enseguida si no hay (sin esperar a transitionend).
-    assert "anterior.getAnimations()" in fundir and "anterior.remove()" in fundir
+    # Un cambio superado no la quita: la puede estar usando el siguiente.
+    assert "anterior.getAnimations()" in fundir
+    assert "if (cambio === cambioFoto) anterior.remove();" in fundir
     assert "transitionend" not in js
