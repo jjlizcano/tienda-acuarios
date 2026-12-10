@@ -347,14 +347,16 @@
     box-shadow: var(--sombra-flotante);
   }
 
-  /* Detalle de producto en pantallas bajas (RF-21): dvh descuenta las barras del navegador móvil. */
+  /* Detalle de producto (RF-21): en el celular ocupa toda la pantalla; dvh descuenta las barras
+     del navegador. */
   .panel-detalle {
-    max-height: 92vh;
-    max-height: 92dvh;
+    height: 100vh;
+    height: 100dvh;
     overscroll-behavior: contain;
   }
+  /* Desde 640 px, ventana flotante: el velo ya tiene padding, también cubre el celular apaisado. */
   @media (min-width: 640px) {
-    .panel-detalle { max-height: 100%; } /* el velo ya tiene padding: cubre el celular apaisado */
+    .panel-detalle { height: auto; max-height: 100%; }
   }
 
   .cerrar-flotante { background: var(--color-superficie); border: var(--borde); }
