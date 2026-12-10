@@ -364,6 +364,33 @@ def test_admin_el_menu_dice_eliminar_y_el_dialogo_no_cambia(client):
     assert '>Eliminar definitivamente</button>' in pagina
 
 
+# RF-22 CA1 a CA3: el nombre lleva a la tienda y "Editar" encabeza el menú.
+
+
+def test_rf22_nombre_enlazado_y_editar_primero_en_el_menu(client):
+    js = client.get("/static/js/admin.js").text.replace("\r\n", "\n")
+    css = client.get("/static/css/app.css").text.replace("\r\n", "\n")
+    inicio = js.index("function renderInventario")
+    fila = js[inicio:js.index("\n}\n", inicio)]
+
+    # "Editar" va antes de la rama que separa activas e inactivas: es la primera opción de ambas.
+    menu = fila[fila.index('popover="auto"'):]
+    assert menu.index("<button") < menu.index("data-editar") < menu.index("${p.activo\n")
+    assert ">Editar</button>" in menu and js.count("data-editar class") == 1
+    assert "return abrirEdicion(Number(fila.dataset.id));" in js
+
+    inicio = js.index("function htmlNombre")
+    nombre = js[inicio:js.index("\n}\n", inicio)]
+    inactiva = nombre[nombre.index("if (!p.activo) return"):nombre.index("return `<a ")]
+    assert "<span data-nombre-producto" in inactiva and "href" not in inactiva
+    enlace = nombre[nombre.index("return `<a "):]
+    assert 'href="/producto/${p.id}" target="_blank" rel="noopener"' in enlace
+    assert 'aria-label="${nombre} (se abre en otra pestaña)"' in enlace
+    assert "const nombre = escaparHTML(p.nombre);" in nombre
+    assert "${htmlNombre(p)}" in fila and fila.index("${htmlBotonFotos(p)}") < fila.index("${htmlNombre(p)}")
+    assert ".enlace-nombre:hover, .enlace-nombre:focus-visible" in css
+
+
 def test_definitivo_de_un_producto_activo_da_409_sin_borrar_nada(client):
     prime = producto_por_nombre(client, "Seachem Prime 250 ml")
     urls = subir_fotos(client, prime["id"])

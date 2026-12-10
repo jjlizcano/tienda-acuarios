@@ -27,6 +27,8 @@ const BOTON_TABLA = "btn btn-sm";
 
 const SVG_MENU = '<svg class="size-5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><circle cx="10" cy="4" r="1.5"/><circle cx="10" cy="10" r="1.5"/><circle cx="10" cy="16" r="1.5"/></svg>';
 
+const SVG_LAPIZ = '<svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5ZM15 5l4 4"/></svg>';
+
 // ---------- Pestañas (RF-15) ----------
 
 const pestanas = [...document.querySelectorAll("[data-pestana]")];
@@ -76,12 +78,12 @@ function renderSelectNuevo() {
   select.innerHTML = opcionesCategorias(actual);
 }
 
-/** Miniatura de la fila (foto principal y contador): abre el diálogo de fotos. */
+/** Miniatura de la fila (foto principal y contador): abre el diálogo de edición (RF-22 CA4). */
 function htmlBotonFotos(p) {
-  return `<button type="button" data-fotos class="group relative shrink-0 cursor-pointer" title="Fotos"
-            aria-label="Fotos de ${escaparHTML(p.nombre)} (${p.imagenes.length})">
+  return `<button type="button" data-fotos class="group relative shrink-0 cursor-pointer" title="Editar"
+            aria-label="Editar ${escaparHTML(p.nombre)} y sus fotos (${p.imagenes.length})">
             ${htmlFoto(p, { clase: `miniatura w-14 max-w-none ${p.activo ? "" : "opacity-50"}`, alt: "" })}
-            <span class="velo absolute inset-0 grid place-items-center rounded-[6px] text-xs font-semibold text-white opacity-0 group-hover:opacity-100">Fotos</span>
+            <span class="velo absolute inset-0 grid place-items-center rounded-[6px] text-white opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100">${SVG_LAPIZ}</span>
             ${p.imagenes.length > 1 ? `<span class="contador-fotos num">${p.imagenes.length}</span>` : ""}
           </button>`;
 }
@@ -92,13 +94,21 @@ function actualizarMiniaturaFila(p) {
   if (boton) boton.outerHTML = htmlBotonFotos(p);
 }
 
+/** Nombre de la fila: enlace a la tienda en otra pestaña; texto en las inactivas, que allí dan 404 (RF-22). */
+function htmlNombre(p) {
+  const nombre = escaparHTML(p.nombre);
+  if (!p.activo) return `<span data-nombre-producto class="meta min-w-40 wrap-anywhere font-semibold">${nombre}</span>`;
+  return `<a data-nombre-producto href="/producto/${p.id}" target="_blank" rel="noopener"
+            class="enlace-nombre min-w-40 wrap-anywhere font-semibold" aria-label="${nombre} (se abre en otra pestaña)">${nombre}</a>`;
+}
+
 function renderInventario() {
   $("tabla").innerHTML = estado.productos.map((p) => `
     <tr data-id="${p.id}" data-nombre="${escaparHTML(p.nombre)}">
       <td>
         <div class="flex items-center gap-3">
           ${htmlBotonFotos(p)}
-          <span class="min-w-40 wrap-anywhere font-semibold ${p.activo ? "" : "meta"}">${escaparHTML(p.nombre)}</span>
+          ${htmlNombre(p)}
           ${p.activo ? "" : '<span class="etiqueta agotado">Inactivo</span>'}
         </div>
       </td>
@@ -114,6 +124,7 @@ function renderInventario() {
             title="Más acciones" aria-label="Más acciones de ${escaparHTML(p.nombre)}">${SVG_MENU}</button>
         </div>
         <div id="menu-acciones-${p.id}" popover="auto" role="group" aria-label="Acciones de ${escaparHTML(p.nombre)}" class="menu-acciones">
+          <button type="button" data-editar class="${BOTON_TABLA} btn-secundario">Editar</button>
           ${p.activo
             ? `<button type="button" data-desactivar class="${BOTON_TABLA} btn-peligro">Desactivar</button>`
             : `<button type="button" data-reactivar class="${BOTON_TABLA} btn-secundario disponible">Reactivar</button>
@@ -121,6 +132,42 @@ function renderInventario() {
         </div>
       </td>
     </tr>`).join("");
+}
+
+/**
+ * Lleva a la fila lo guardado en el diálogo (RF-22 CA5) sin repintar sus campos: los guardados muestran
+ * el valor nuevo y los que tengan algo escrito lo conservan. Los intactos también se ponen al día, para
+ * que el "Guardar" de la fila no devuelva un valor viejo (p. ej. el stock anterior a un pedido).
+ */
+function actualizarFila(p, guardados) {
+  const fila = document.querySelector(`#tabla tr[data-id="${p.id}"]`);
+  if (!fila) return;
+
+  fila.dataset.nombre = p.nombre;
+  fila.querySelector("[data-nombre-producto]").outerHTML = htmlNombre(p);
+  for (const [selector, prefijo] of [
+    ['[name="categoria_id"]', "Categoría de"],
+    ['[name="precio"]', "Precio de"],
+    ['[name="stock"]', "Stock de"],
+    ["[popovertarget]", "Más acciones de"],
+    [".menu-acciones", "Acciones de"],
+  ]) {
+    fila.querySelector(selector).setAttribute("aria-label", `${prefijo} ${p.nombre}`);
+  }
+  actualizarMiniaturaFila(p);
+
+  const categoria = fila.querySelector('[name="categoria_id"]');
+  const intacta = categoria.options[categoria.selectedIndex]?.defaultSelected;
+  if (guardados.includes("categoria_id") || intacta) {
+    for (const opcion of categoria.options) {
+      opcion.defaultSelected = opcion.selected = Number(opcion.value) === p.categoria_id;
+    }
+  }
+  for (const nombre of ["precio", "stock"]) {
+    const campo = fila.querySelector(`[name="${nombre}"]`);
+    const intacto = campo.value === campo.defaultValue && !campo.validity.badInput;
+    if (guardados.includes(nombre) || intacto) campo.value = campo.defaultValue = p[nombre];
+  }
 }
 
 // ---------- Menú de acciones de cada fila (RF-10 CA7) ----------
@@ -483,15 +530,102 @@ window.addEventListener("keydown", (e) => {
   terminarArrastre(false);
 }, true);
 
-// ---------- Diálogo de fotos de un producto ----------
+// ---------- Diálogo de edición de un producto (RF-22) y sus fotos ----------
 
-let idProductoFotos = null; // producto abierto en el diálogo de fotos
+const CAMPOS_EDITABLES = ["nombre", "descripcion", "categoria_id", "precio", "stock"];
+const CAMPOS_NUMERICOS = ["categoria_id", "precio", "stock"];
 
-function abrirFotos(id) {
+let idProductoFotos = null; // producto abierto en el diálogo
+let valoresIniciales = {}; // lo que mostraba el formulario al abrir: solo se envía lo que cambie
+let abiertoDesdeFoto = false; // para devolver el foco al cerrar
+let guardandoEdicion = false; // con el PATCH en curso, el diálogo no se cierra
+
+function valoresFormulario() {
+  const campos = $("form-editar").elements;
+  return Object.fromEntries(CAMPOS_EDITABLES.map((nombre) => [nombre, campos[nombre].value]));
+}
+
+function camposModificados() {
+  const campos = $("form-editar").elements;
+  const actuales = valoresFormulario();
+  // badInput: un número a medio escribir tiene value "", pero es algo escrito.
+  return CAMPOS_EDITABLES.filter((n) => actuales[n] !== valoresIniciales[n] || campos[n].validity.badInput);
+}
+
+/** Error dentro del diálogo: el toast quedaría detrás de la ventana modal. Sin texto, lo oculta. */
+function mostrarErrorEdicion(mensaje = "") {
+  $("error-edicion").textContent = mensaje;
+  $("error-edicion").hidden = !mensaje;
+}
+
+/** Error de las fotos del producto `id`: en su diálogo si sigue abierto y, si no, en un toast. */
+function avisarErrorFotos(id, mensaje, tipo = "error") {
+  if (idProductoFotos === id && $("dialogo-fotos").open) mostrarErrorEdicion(mensaje);
+  else mostrarToast(mensaje, tipo);
+}
+
+function abrirEdicion(id, desdeFoto = false) {
+  const p = estado.productos.find((x) => x.id === id);
+  if (!p) return;
   idProductoFotos = id;
+  abiertoDesdeFoto = desdeFoto;
+  const campos = $("form-editar").elements;
+  campos.categoria_id.innerHTML = opcionesCategorias(p.categoria_id);
+  for (const nombre of CAMPOS_EDITABLES) campos[nombre].value = p[nombre];
+  valoresIniciales = valoresFormulario();
+  $("dialogo-fotos-titulo").textContent = `Editar ${p.nombre}`;
+  mostrarErrorEdicion();
   renderDialogoFotos();
   $("dialogo-fotos").showModal();
+  $("dialogo-fotos").querySelector("[data-desplazable]").scrollTop = 0;
 }
+
+/** X, Escape o fondo: con cambios sin guardar, pide confirmación (RF-22 CA10). */
+function intentarCerrarEdicion() {
+  if (guardandoEdicion) return;
+  if (camposModificados().length && !confirm("Hay cambios sin guardar. ¿Cerrar sin guardarlos?")) return;
+  $("dialogo-fotos").close();
+}
+
+async function guardarEdicion(e) {
+  e.preventDefault();
+  if (guardandoEdicion) return;
+  const id = idProductoFotos;
+  const campos = camposModificados();
+  if (!campos.length) return $("dialogo-fotos").close();
+
+  const valores = valoresFormulario();
+  const cambios = Object.fromEntries(
+    campos.map((n) => [n, CAMPOS_NUMERICOS.includes(n) ? Number(valores[n]) : valores[n]]),
+  );
+  guardandoEdicion = true;
+  $("guardar-edicion").disabled = true;
+  mostrarErrorEdicion();
+  try {
+    const actualizado = await adminApi(`/api/productos/${id}`, { method: "PATCH", body: JSON.stringify(cambios) });
+    const p = estado.productos.find((x) => x.id === id);
+    // Las fotos no: la respuesta podría pisar un orden que aún se está guardando.
+    const { imagenes, imagen_url, ...datos } = actualizado;
+    Object.assign(p, datos);
+    actualizarFila(p, campos);
+    if (campos.includes("categoria_id")) renderCategorias(); // contadores de productos
+    $("dialogo-fotos").close();
+    mostrarToast(`Cambios de "${p.nombre}" guardados`);
+  } catch (err) {
+    mostrarErrorEdicion(err.message); // el formulario no se toca: no se pierde lo escrito
+  } finally {
+    guardandoEdicion = false;
+    $("guardar-edicion").disabled = false;
+  }
+}
+
+$("form-editar").addEventListener("submit", guardarEdicion);
+
+// El foco vuelve a la fila: la miniatura puede haberse repintado mientras el diálogo estaba abierto.
+$("dialogo-fotos").addEventListener("close", () => {
+  const selector = abiertoDesdeFoto ? "[data-fotos]" : "[popovertarget]";
+  document.querySelector(`#tabla tr[data-id="${idProductoFotos}"] ${selector}`)?.focus();
+});
 
 /** Galería del producto: cada foto con "Eliminar"; se ordena arrastrando; "Agregar fotos" admite varias a la vez. */
 function renderDialogoFotos() {
@@ -503,32 +637,40 @@ function renderDialogoFotos() {
   const fotos = p.imagenes;
   const lleno = fotos.length >= MAX_FOTOS_PRODUCTO;
   $("dialogo-fotos-contenido").innerHTML = `
-    <div class="separado-abajo flex items-center justify-between gap-3 px-5 py-4">
-      <h2 id="dialogo-fotos-titulo" class="text-lg font-bold">Fotos de ${escaparHTML(p.nombre)}</h2>
-      <button type="button" data-cerrar-fotos aria-label="Cerrar" class="btn-icono">
-        <svg class="size-5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z"/></svg>
-      </button>
-    </div>
-    <div data-desplazable class="max-h-[60vh] overflow-y-auto px-5 py-4">
-      <p class="meta mb-4 text-sm"><span class="num">${fotos.length} de ${MAX_FOTOS_PRODUCTO}</span> fotos. La primera es la principal: se ve en el catálogo, el carrito y al compartir.${fotos.length > 1 ? " Arrastra una foto por su asa, o usa las flechas, para cambiar el orden: se guarda solo." : ""}</p>
-      ${fotos.length
-        ? `<ul data-lista-orden class="grid grid-cols-2 gap-3 sm:grid-cols-4">${fotos.map((f, i) => htmlItemOrdenable(
-            i,
-            fotos.length,
-            htmlFoto({ ...p, imagen_url: f.url }, { clase: "miniatura w-full", alt: `Foto ${i + 1} de ${p.nombre}` }),
-            `<button type="button" data-eliminar-foto="${f.id}" class="${BOTON_TABLA} btn-peligro">Eliminar</button>`,
-          )).join("")}</ul>`
-        : '<p class="meta text-sm">Este producto todavía no tiene fotos propias.</p>'}
-    </div>
-    <div class="flex items-center justify-end gap-3 px-5 pb-5">
+    <p class="meta mb-4 mt-1 text-sm"><span class="num">${fotos.length} de ${MAX_FOTOS_PRODUCTO}</span> fotos. La primera es la principal: se ve en el catálogo, el carrito y al compartir.${fotos.length > 1 ? " Arrastra una foto por su asa, o usa las flechas, para cambiar el orden: se guarda solo." : ""}</p>
+    ${fotos.length
+      ? `<ul data-lista-orden class="grid grid-cols-2 gap-3 sm:grid-cols-4">${fotos.map((f, i) => htmlItemOrdenable(
+          i,
+          fotos.length,
+          htmlFoto({ ...p, imagen_url: f.url }, { clase: "miniatura w-full", alt: `Foto ${i + 1} de ${p.nombre}` }),
+          `<button type="button" data-eliminar-foto="${f.id}" class="${BOTON_TABLA} btn-peligro">Eliminar</button>`,
+        )).join("")}</ul>`
+      : '<p class="meta text-sm">Este producto todavía no tiene fotos propias.</p>'}
+    <div class="mt-4 flex items-center justify-end gap-3">
       ${lleno
         ? '<p class="meta text-sm">Alcanzaste el máximo de fotos: elimina alguna para agregar otras.</p>'
-        : `<label class="btn btn-primario cursor-pointer">
-          Agregar fotos
-          <input type="file" data-foto accept="image/jpeg,image/png,image/webp,image/avif" multiple class="sr-only"
-            aria-label="Agregar fotos a ${escaparHTML(p.nombre)}">
-        </label>`}
+        : `<label class="btn btn-secundario cursor-pointer">
+        Agregar fotos
+        <input type="file" data-foto accept="image/jpeg,image/png,image/webp,image/avif" multiple class="sr-only"
+          aria-label="Agregar fotos a ${escaparHTML(p.nombre)}">
+      </label>`}
     </div>`;
+}
+
+/** Tras subir o eliminar: cambia solo las fotos, en el diálogo y en su fila (RF-22 CA9). */
+function aplicarFotos(id, { imagenes, imagen_url }) {
+  const p = estado.productos.find((x) => x.id === id);
+  if (!p) return;
+  Object.assign(p, { imagenes, imagen_url });
+  actualizarMiniaturaFila(p);
+  if (idProductoFotos === id && $("dialogo-fotos").open) renderDialogoFotos();
+}
+
+/** Relee las fotos del producto. De la lista de admin: el GET público da 404 si está inactivo. */
+async function recargarFotos(id) {
+  const productos = await adminApi("/api/productos?incluir_inactivos=true");
+  const actual = productos.find((x) => x.id === id);
+  if (actual) aplicarFotos(id, actual);
 }
 
 // Guardado automático del orden (RF-19 CA6): el diálogo cambia al momento (optimista) y los PUT van
@@ -566,17 +708,18 @@ async function guardarOrdenes() {
         ordenesConfirmados.set(id, { imagenes: actualizado.imagenes, imagen_url: actualizado.imagen_url });
         if (ordenesPendientes.has(id)) continue; // ya hay otro orden: se envía en la siguiente vuelta
         ordenesConfirmados.delete(id);
-        Object.assign(p, actualizado);
+        // Solo las fotos: la respuesta puede ser anterior a un "Guardar cambios" y traer datos viejos.
+        Object.assign(p, { imagenes: actualizado.imagenes, imagen_url: actualizado.imagen_url });
         actualizarMiniaturaFila(p);
       } catch (err) {
         ordenesPendientes.delete(id);
         Object.assign(p, ordenesConfirmados.get(id) ?? {});
         ordenesConfirmados.delete(id);
-        mostrarToast(`No se pudo guardar el orden de las fotos: ${err.message}`, "error");
+        avisarErrorFotos(id, `No se pudo guardar el orden de las fotos: ${err.message}`, "error");
         actualizarMiniaturaFila(p);
         if (idProductoFotos === id && $("dialogo-fotos").open) renderDialogoFotos();
-        // 422: la galería cambió en otra pestaña; se recarga para mostrar la real.
-        if (err.status === 422) await cargarTodo().catch((e) => mostrarToast(e.message, "error"));
+        // 422: la galería cambió en otra pestaña; se relee solo este producto, para no borrar lo escrito.
+        if (err.status === 422) await recargarFotos(id).catch((e) => avisarErrorFotos(id, e.message));
       }
     }
   } finally {
@@ -586,23 +729,34 @@ async function guardarOrdenes() {
 
 hacerOrdenable($("dialogo-fotos"), moverFotoDelDialogo);
 
-// Un Escape que el navegador convierta en "cancel" tampoco cierra el diálogo durante un arrastre.
+// Escape pasa por la confirmación. Se frena ya en "keydown": Chrome no deja cancelar dos "cancel"
+// seguidos sin otra interacción. Durante un arrastre, Escape solo lo cancela (listener de window).
+// En `document`: al repintar la galería, el foco puede quedar en el <body>.
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || !$("dialogo-fotos").open) return;
+  e.preventDefault();
+  if (!e.repeat) intentarCerrarEdicion();
+});
+// El resto de peticiones de cierre del navegador (p. ej. "Atrás" en Android).
 $("dialogo-fotos").addEventListener("cancel", (e) => {
-  if (arrastre) e.preventDefault();
+  e.preventDefault();
+  if (!arrastre) intentarCerrarEdicion();
 });
 
 $("dialogo-fotos").addEventListener("change", async (e) => {
   const campo = e.target.closest("[data-foto]");
   const archivos = [...(campo?.files ?? [])];
   if (!archivos.length) return;
+  const id = idProductoFotos;
   campo.disabled = true;
+  mostrarErrorEdicion();
   try {
-    await guardadoDeOrden; // primero el orden pendiente, para no pisarlo al recargar
-    const p = await subirFotos(idProductoFotos, archivos);
+    await guardadoDeOrden; // primero el orden pendiente, para no pisarlo con la respuesta
+    const p = await subirFotos(id, archivos);
     mostrarToast(`${archivos.length === 1 ? "Foto agregada" : `${archivos.length} fotos agregadas`} a "${p.nombre}"`);
-    await cargarTodo(); // repinta la fila y el diálogo
+    aplicarFotos(id, p);
   } catch (err) {
-    mostrarToast(`No se pudieron subir las fotos: ${err.message}`, "error");
+    avisarErrorFotos(id, `No se pudieron subir las fotos: ${err.message}`);
     campo.value = "";
     campo.disabled = false;
   }
@@ -612,33 +766,42 @@ async function eliminarFoto(boton) {
   const p = estado.productos.find((x) => x.id === idProductoFotos);
   if (!confirm(`¿Eliminar esta foto de "${p.nombre}"?\n\nSi es la principal, la siguiente pasa a ser la principal.`)) return;
   boton.disabled = true;
+  mostrarErrorEdicion();
   try {
     await guardadoDeOrden; // primero el orden pendiente, para no pisarlo al recargar
     await adminApi(`/api/productos/${p.id}/imagenes/${boton.dataset.eliminarFoto}`, { method: "DELETE" });
     mostrarToast(`Foto de "${p.nombre}" eliminada`);
-    await cargarTodo();
+    await recargarFotos(p.id); // el DELETE no devuelve nada
   } catch (err) {
-    mostrarToast(err.message, "error");
+    avisarErrorFotos(p.id, err.message);
     boton.disabled = false;
   }
 }
 
+// Un arrastre para seleccionar texto que termina fuera no es un clic en el fondo.
+let pulsadoEnFondo = false;
+$("dialogo-fotos").addEventListener("pointerdown", (e) => {
+  pulsadoEnFondo = e.target === e.currentTarget;
+});
+
 $("dialogo-fotos").addEventListener("click", (e) => {
   // Un clic en el fondo (fuera del contenido) también cierra el diálogo.
-  if (e.target === e.currentTarget || e.target.closest("[data-cerrar-fotos]")) return $("dialogo-fotos").close();
+  const fondo = e.target === e.currentTarget && pulsadoEnFondo;
+  if (fondo || e.target.closest("[data-cerrar-fotos]")) return intentarCerrarEdicion();
   const eliminar = e.target.closest("[data-eliminar-foto]");
   if (eliminar) return eliminarFoto(eliminar);
 });
 
 $("tabla").addEventListener("click", (e) => {
   const fila = e.target.closest("tr");
-  if (e.target.closest("[data-fotos]")) return abrirFotos(Number(fila.dataset.id));
+  if (e.target.closest("[data-fotos]")) return abrirEdicion(Number(fila.dataset.id), true);
   // Elegir una acción cierra el menú y devuelve el foco a su botón (también al cerrar el diálogo).
   const menu = e.target.closest(".menu-acciones");
   if (menu && e.target.closest("button")) {
     menu.hidePopover();
     fila.querySelector("[popovertarget]").focus();
   }
+  if (e.target.closest("[data-editar]")) return abrirEdicion(Number(fila.dataset.id));
   const desactivar = e.target.closest("[data-desactivar]");
   if (desactivar) return desactivarProducto(fila, desactivar);
   if (e.target.closest("[data-eliminar-definitivo]")) return abrirEliminarDefinitivo(fila);
