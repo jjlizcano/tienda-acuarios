@@ -680,8 +680,8 @@ def test_rf19_vista_previa_ordenable_al_crear(client):
     assert "fotosNuevas = [...e.target.files].map(" in admin_js
     vista = funcion_js(admin_js, "renderVistaPrevia")
     assert "htmlFoto({ nombre: archivo.name, imagen_url: url }" in vista and "htmlItemOrdenable(" in vista
-    # Se liberan las URL al reemplazar la selección y al vaciar el formulario (form.reset()).
-    assert admin_js.count("URL.revokeObjectURL(foto.url)") == 2
+    # Se liberan las URL al reemplazar la selección, al vaciar el formulario (form.reset()) y al quitar una foto (CA10).
+    assert admin_js.count("URL.revokeObjectURL(foto.url)") == 3
     assert "URL.revokeObjectURL" in funcion_js(admin_js, "limpiarVistaPrevia")
     assert '$("form-nuevo").addEventListener("reset", limpiarVistaPrevia)' in admin_js
     # CA8: se suben en el orden de la vista previa; con más de 10 no se crea el producto.
@@ -691,3 +691,35 @@ def test_rf19_vista_previa_ordenable_al_crear(client):
     assert "form.foto.files" not in manejador
     assert manejador.index("fotosNuevas.length > MAX_FOTOS_PRODUCTO") < manejador.index('"/api/productos"')
     assert manejador.index('"/api/productos"') < manejador.index("form.reset()") < manejador.index("subirFotos(p.id, fotos)")
+
+
+def test_rf19_quitar_fotos_de_la_vista_previa(client):
+    admin_js = client.get("/static/js/admin.js").text.replace("\r\n", "\n")
+    app_css = client.get("/static/css/app.css").text.replace("\r\n", "\n")
+
+    # El basurero va solo en la vista previa, no en el diálogo, y no envía el formulario.
+    vista = funcion_js(admin_js, "renderVistaPrevia")
+    assert '<button type="button" data-quitar-foto' in vista
+    assert 'aria-label="Quitar la foto ${i + 1}">${SVG_BASURERO}' in vista
+    assert "quitar" not in funcion_js(admin_js, "renderDialogoFotos").lower()
+    assert "data-quitar-foto" not in funcion_js(admin_js, "htmlItemOrdenable")
+    assert "const SVG_BASURERO = '<svg" in admin_js
+
+    quitar = funcion_js(admin_js, "quitarFotoNueva")
+    # Quita solo esa foto, sin confirmación, y libera su URL blob:.
+    assert "fotosNuevas.splice(indice, 1)" in quitar and "URL.revokeObjectURL(foto.url)" in quitar
+    assert "confirm(" not in quitar
+    # El selector se reconstruye con las que quedan, sin form.reset() (borraría todo el formulario).
+    assert "new DataTransfer()" in quitar and "quedan.items.add(archivo)" in quitar
+    assert "selector.files = quedan.files" in quitar and ".reset(" not in quitar
+    # El foco pasa a un basurero vecino o al selector, y se anuncia en la región aria-live,
+    # que no puede quedar con `hidden` al quitar la última.
+    assert "?? selector).focus()" in quitar
+    assert "vista.hidden = false" in quitar
+    assert "quitada. Quedan ${fotosNuevas.length}" in quitar
+
+    inicio = app_css.index(".btn-quitar-foto {")
+    regla = app_css[inicio:app_css.index("}", inicio)]
+    assert "position: absolute" in regla and "right: var(--esp-1)" in regla
+    assert "color: var(--color-peligro)" in regla
+    assert "opacity" not in regla and "display: none" not in regla  # siempre visible

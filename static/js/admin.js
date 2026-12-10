@@ -302,19 +302,24 @@ function subirFotos(productoId, archivos) {
 
 const SVG_ASA = '<svg class="size-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><circle cx="7" cy="5" r="1.5"/><circle cx="13" cy="5" r="1.5"/><circle cx="7" cy="10" r="1.5"/><circle cx="13" cy="10" r="1.5"/><circle cx="7" cy="15" r="1.5"/><circle cx="13" cy="15" r="1.5"/></svg>';
 const SVG_ANTES = '<svg class="size-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M11.78 5.22a.75.75 0 0 1 0 1.06L8.06 10l3.72 3.72a.75.75 0 1 1-1.06 1.06l-4.25-4.25a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0Z" clip-rule="evenodd"/></svg>';
+const SVG_BASURERO = '<svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5"/></svg>';
 const SVG_DESPUES = '<svg class="size-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.22 5.22a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06-1.06L11.94 10 8.22 6.28a.75.75 0 0 1 0-1.06Z" clip-rule="evenodd"/></svg>';
 
 function etiquetaPosicion(i) {
   return i === 0 ? "Principal" : `Foto ${i + 1}`;
 }
 
-/** Una foto de una lista ordenable: asa para arrastrar (ratón o dedo) y botones para el teclado. */
-function htmlItemOrdenable(i, total, foto, extra = "") {
+/**
+ * Una foto de una lista ordenable: asa para arrastrar (ratón o dedo) y botones para el teclado.
+ * `esquina` va sobre la foto, frente al asa; `extra`, debajo de los botones.
+ */
+function htmlItemOrdenable(i, total, foto, extra = "", esquina = "") {
   return `
     <li data-orden-item class="item-ordenable flex flex-col gap-2">
       <div class="relative">
         ${foto}
         <span data-asa class="asa-arrastre" title="Arrastra para cambiar el orden" aria-hidden="true">${SVG_ASA}</span>
+        ${esquina}
       </div>
       <div class="flex items-center justify-between gap-1">
         <span class="meta text-xs">${etiquetaPosicion(i)}</span>
@@ -657,6 +662,8 @@ function limpiarVistaPrevia() {
 function renderVistaPrevia() {
   const vista = $("vista-previa-fotos");
   vista.hidden = !fotosNuevas.length;
+  vista.classList.remove("sr-only");
+  vista.querySelector("[data-anuncio-orden]").textContent = ""; // que un aviso igual al anterior se vuelva a leer
   const demasiadas = fotosNuevas.length > MAX_FOTOS_PRODUCTO;
   vista.querySelector("[data-aviso-fotos]").textContent = demasiadas
     ? `Elegiste ${fotosNuevas.length} fotos: el máximo es ${MAX_FOTOS_PRODUCTO}.`
@@ -666,8 +673,39 @@ function renderVistaPrevia() {
     i,
     fotosNuevas.length,
     htmlFoto({ nombre: archivo.name, imagen_url: url }, { clase: "miniatura w-full", alt: `Foto ${i + 1}: ${archivo.name}` }),
+    "",
+    `<button type="button" data-quitar-foto class="btn-quitar-foto" aria-label="Quitar la foto ${i + 1}">${SVG_BASURERO}</button>`,
   )).join("");
 }
+
+/** Quita una foto elegida antes de crear el producto (RF-19 CA10): sin confirmación, aún no se ha subido. */
+function quitarFotoNueva(indice) {
+  const [foto] = fotosNuevas.splice(indice, 1);
+  URL.revokeObjectURL(foto.url);
+
+  // El selector nativo sigue contando la selección original: se le deja solo lo que queda.
+  const selector = $("form-nuevo").foto;
+  const quedan = new DataTransfer();
+  for (const { archivo } of fotosNuevas) quedan.items.add(archivo);
+  selector.files = quedan.files;
+
+  renderVistaPrevia();
+  const vista = $("vista-previa-fotos");
+  if (!fotosNuevas.length) {
+    // Oculta a la vista, pero no con `hidden`: así la región aria-live puede anunciar la última.
+    vista.hidden = false;
+    vista.classList.add("sr-only");
+  }
+  const basureros = vista.querySelectorAll("[data-quitar-foto]");
+  (basureros[Math.min(indice, basureros.length - 1)] ?? selector).focus();
+  vista.querySelector("[data-anuncio-orden]").textContent = `Foto ${indice + 1} quitada. Quedan ${fotosNuevas.length}.`;
+}
+
+$("vista-previa-fotos").addEventListener("click", (e) => {
+  const boton = e.target.closest("[data-quitar-foto]");
+  if (!boton || arrastre) return; // repintar a mitad de un arrastre lo dejaría sin su foto
+  quitarFotoNueva([...e.currentTarget.querySelectorAll("[data-quitar-foto]")].indexOf(boton));
+});
 
 hacerOrdenable($("vista-previa-fotos"), (desde, hasta) => {
   fotosNuevas = moverEnLista(fotosNuevas, desde, hasta);
