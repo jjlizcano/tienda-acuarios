@@ -295,8 +295,34 @@ function moverGaleria(paso) {
   const total = fotosDetalle().length;
   if (total < 2) return;
   indiceFoto = (indiceFoto + paso + total) % total;
-  $("galeria-foto").innerHTML = fotoDetalleHTML();
   $("galeria-indicador").textContent = `${indiceFoto + 1} / ${total}`;
+  fundirFoto(fotoDetalleHTML());
+}
+
+let cambioFoto = 0;
+
+/**
+ * Desvanecimiento cruzado (RF-18 CA6): la foto nueva se carga en una capa oculta y, ya decodificada,
+ * aparece mientras la anterior se desvanece. Un cambio posterior descarta al que aún no terminó.
+ */
+async function fundirFoto(html) {
+  const cambio = ++cambioFoto;
+  const marco = $("galeria-foto");
+  for (const capa of marco.querySelectorAll(".foto-entrante, .foto-saliente")) capa.remove();
+  const anterior = marco.firstElementChild;
+  const entrante = document.createElement("div");
+  entrante.className = "foto-capa foto-entrante";
+  entrante.innerHTML = html;
+  marco.append(entrante);
+  // Si no carga, el listener "error" de comun.js pone el placeholder dentro de la capa.
+  await entrante.querySelector("img")?.decode().catch(() => {});
+  if (cambio !== cambioFoto || !entrante.isConnected) return;
+  getComputedStyle(entrante).opacity; // fija el punto de partida (0) antes de la transición
+  entrante.classList.remove("foto-entrante");
+  anterior.classList.add("foto-saliente");
+  // Sin transición (movimiento reducido) no hay animaciones y la anterior se quita enseguida.
+  await Promise.allSettled(anterior.getAnimations().map((a) => a.finished));
+  anterior.remove();
 }
 
 /** Descarga las demás fotos al abrir el detalle, para que el cambio con las flechas no parpadee. */
@@ -318,7 +344,7 @@ function renderDetalle() {
     <div class="grid sm:grid-cols-2 sm:items-center">
       <div class="galeria sm:m-5 sm:mr-0">
         <div id="galeria-foto" class="imagen-producto sm:rounded-[10px]">
-          ${fotoDetalleHTML()}
+          <div class="foto-capa">${fotoDetalleHTML()}</div>
         </div>
         ${htmlControlesGaleria()}
       </div>
