@@ -239,10 +239,11 @@ def test_rf21_detalle_en_pantallas_bajas(client):
     tienda = texto(client, "/static/js/tienda.js")
 
     panel = regla(app, ".panel-detalle")
-    assert panel.index("max-height: 92vh") < panel.index("max-height: 92dvh")  # respaldo primero
+    assert panel.index("height: 100vh") < panel.index("height: 100dvh")  # toda la pantalla; respaldo primero
     assert "overscroll-behavior: contain" in panel
-    assert re.search(r"@media \(min-width: 640px\) \{\s*\.panel-detalle \{ max-height: 100%; \}", app)
+    assert re.search(r"@media \(min-width: 640px\) \{\s*\.panel-detalle \{ height: auto; max-height: 100%; \}", app)
     assert "max-h-[92vh]" not in index and "dialogo panel-detalle" in index
+    assert "rounded-t-[14px]" not in index  # sin esquinas redondeadas en el celular
     # La X va en una envoltura sticky de alto 0, así que no se desplaza con el contenido.
     assert re.search(r'<div class="sticky top-0 z-10 h-0">\s*<button type="button" data-cerrar-detalle', tienda)
     # Un único bloqueo del fondo, en <html>, para el carrito y el detalle.
