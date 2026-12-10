@@ -155,16 +155,20 @@ def test_reactivar_producto(client):
     assert crear_pedido(client, prime["id"]).status_code == 201
 
 
-# CA7 (confirmación en /admin): la llamada DELETE solo ocurre tras `confirm()` en static/js/admin.js.
+# CA7: en /admin, "Desactivar" llama al DELETE directamente, sin confirmación.
 
 
-def test_admin_js_pide_confirmacion_antes_de_eliminar(client):
+def test_admin_js_desactiva_sin_confirmacion(client):
     js = client.get("/static/js/admin.js").text.replace("\r\n", "\n")
 
-    inicio = js.index("async function eliminarProducto")
+    # El botón de las filas activas (antes de la rama de las inactivas) dice "Desactivar".
+    activas = js[js.index("${p.activo\n"):js.index("data-reactivar class")]
+    assert "data-desactivar" in activas and ">Desactivar</button>" in activas
+    inicio = js.index("async function desactivarProducto")
     funcion = js[inicio:js.index("\n}\n", inicio)]
-    assert "if (!confirm(" in funcion
-    assert funcion.index("confirm(") < funcion.index('method: "DELETE"')
+    assert "confirm(" not in funcion and "showModal" not in funcion
+    assert 'method: "DELETE"' in funcion
+    assert "return desactivarProducto(fila, desactivar)" in js
 
 
 # CA8
