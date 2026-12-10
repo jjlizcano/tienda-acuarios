@@ -108,7 +108,7 @@ function renderInventario() {
       <td class="whitespace-nowrap text-right">
         <button type="button" data-guardar class="${BOTON_TABLA} btn-secundario">Guardar</button>
         ${p.activo
-          ? `<button type="button" data-eliminar class="${BOTON_TABLA} btn-peligro">Eliminar</button>`
+          ? `<button type="button" data-desactivar class="${BOTON_TABLA} btn-peligro">Desactivar</button>`
           : `<button type="button" data-reactivar class="${BOTON_TABLA} btn-secundario disponible">Reactivar</button>
              <button type="button" data-eliminar-definitivo class="${BOTON_TABLA} btn-peligro-solido">Eliminar definitivamente</button>`}
       </td>
@@ -136,13 +136,12 @@ function renderCategorias() {
 
 // ---------- Productos ----------
 
-async function eliminarProducto(fila, boton) {
+async function desactivarProducto(fila, boton) {
   const nombre = fila.dataset.nombre;
-  if (!confirm(`¿Eliminar "${nombre}"?\n\nDejará de verse en la tienda. Los pedidos anteriores no cambian y podrás reactivarlo desde aquí.`)) return;
   boton.disabled = true;
   try {
     await adminApi(`/api/productos/${fila.dataset.id}`, { method: "DELETE" });
-    mostrarToast(`"${nombre}" eliminado de la tienda`);
+    mostrarToast(`"${nombre}" desactivado: ya no se ve en la tienda`);
     await cargarTodo();
   } catch (err) {
     mostrarToast(err.message, "error");
@@ -584,8 +583,8 @@ $("dialogo-fotos").addEventListener("click", (e) => {
 $("tabla").addEventListener("click", (e) => {
   const fila = e.target.closest("tr");
   if (e.target.closest("[data-fotos]")) return abrirFotos(Number(fila.dataset.id));
-  const eliminar = e.target.closest("[data-eliminar]");
-  if (eliminar) return eliminarProducto(fila, eliminar);
+  const desactivar = e.target.closest("[data-desactivar]");
+  if (desactivar) return desactivarProducto(fila, desactivar);
   if (e.target.closest("[data-eliminar-definitivo]")) return abrirEliminarDefinitivo(fila);
   const reactivar = e.target.closest("[data-reactivar]");
   if (reactivar) return reactivarProducto(fila, reactivar);
