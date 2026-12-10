@@ -101,7 +101,7 @@
     color: var(--color-superficie);
   }
 
-  /* Acción irreversible (RF-20): relleno, para distinguirla del "Eliminar" que solo desactiva. */
+  /* Acción irreversible (RF-20): relleno, para distinguirla de "Desactivar", que se puede deshacer. */
   .btn-peligro-solido { background: var(--color-peligro); color: var(--color-superficie); }
   .btn-peligro-solido:hover { border-color: var(--color-texto); }
 
