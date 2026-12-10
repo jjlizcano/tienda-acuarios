@@ -509,10 +509,13 @@ def test_rf18_interfaz_admin_para_la_galeria(client):
 
     # Crear: varias fotos a la vez.
     assert 'name="foto" type="file" accept="image/jpeg,image/png,image/webp,image/avif" multiple' in admin_html
-    # Cada fila abre el diálogo "Fotos de <nombre>".
+    # La foto de cada fila abre el diálogo de edición "Editar <nombre>" (RF-22), con un lápiz al pasar o enfocar.
     assert '<dialog id="dialogo-fotos"' in admin_html
     assert "data-fotos" in admin_js and "showModal()" in admin_js
-    assert "Fotos de ${escaparHTML(p.nombre)}" in admin_js
+    assert '$("dialogo-fotos-titulo").textContent = `Editar ${p.nombre}`' in admin_js
+    miniatura = funcion_js(admin_js, "htmlBotonFotos")
+    assert 'aria-label="Editar ${escaparHTML(p.nombre)} y sus fotos' in miniatura
+    assert "group-hover:opacity-100 group-focus-visible:opacity-100" in miniatura and "${SVG_LAPIZ}" in miniatura
     # Las fotos del diálogo pasan por htmlFoto (placeholder y escape de la URL), nunca por <img>.
     assert "htmlFoto({ ...p, imagen_url: f.url }" in admin_js and "<img" not in admin_js
     # Eliminar una foto pide confirmación antes de llamar a la API.
@@ -629,7 +632,8 @@ def test_rf19_interfaz_para_reordenar_en_el_dialogo(client):
     for evento in ("pointermove", "pointerup", "pointercancel"):
         assert f'window.addEventListener("{evento}"' in admin_js
     assert "draggable" not in admin_js and "dragstart" not in admin_js
-    assert "data-desplazable" in funcion_js(admin_js, "renderDialogoFotos")
+    # La zona que se desplaza es el cuerpo del diálogo (RF-22): contiene el formulario y la galería.
+    assert admin_html.index("data-desplazable") < admin_html.index('<div id="dialogo-fotos-contenido"></div>')
     assert "scrollBy" in funcion_js(admin_js, "autodesplazar")
     # Escape cancela el arrastre (sin cerrar el diálogo).
     assert 'e.key !== "Escape"' in admin_js and "terminarArrastre(false)" in admin_js
@@ -661,12 +665,26 @@ def test_rf19_interfaz_para_reordenar_en_el_dialogo(client):
     fallo = guardar[guardar.index("} catch (err) {"):]
     assert "Object.assign(p, ordenesConfirmados.get(id)" in fallo
     assert "actualizarMiniaturaFila(p)" in fallo and "renderDialogoFotos()" in fallo
-    assert "err.status === 422" in guardar and "cargarTodo()" in guardar
+    assert "err.status === 422) await recargarFotos(id)" in guardar
     assert "error.status = resp.status" in comun_js
     # La fila solo cambia su miniatura.
     assert "boton.outerHTML = htmlBotonFotos(p)" in funcion_js(admin_js, "actualizarMiniaturaFila")
     # Subir o eliminar espera al orden pendiente, para no pisarlo al recargar.
     assert "await guardadoDeOrden" in funcion_js(admin_js, "eliminarFoto")
+
+
+def test_rf19_un_422_al_reordenar_relee_solo_ese_producto(client):
+    admin_js = client.get("/static/js/admin.js").text.replace("\r\n", "\n")
+
+    # Recargar todo repintaría la tabla y borraría lo escrito sin guardar en las filas (RF-22 CA9).
+    guardar = funcion_js(admin_js, "guardarOrdenes")
+    recargar = funcion_js(admin_js, "recargarFotos")
+    for funcion in (guardar, recargar, funcion_js(admin_js, "aplicarFotos")):
+        assert "cargarTodo" not in funcion and "renderInventario" not in funcion and "form-editar" not in funcion
+    # De la lista de admin, que incluye los inactivos; aplicarFotos actualiza la fila y el diálogo.
+    assert 'adminApi("/api/productos?incluir_inactivos=true")' in recargar and "aplicarFotos(id, actual)" in recargar
+    # Si la relectura falla, el error también se ve en el diálogo.
+    assert "recargarFotos(id).catch((e) => avisarErrorFotos(id, e.message))" in guardar
 
 
 def test_rf19_vista_previa_ordenable_al_crear(client):
@@ -723,3 +741,83 @@ def test_rf19_quitar_fotos_de_la_vista_previa(client):
     assert "position: absolute" in regla and "right: var(--esp-1)" in regla
     assert "color: var(--color-peligro)" in regla
     assert "opacity" not in regla and "display: none" not in regla  # siempre visible
+
+
+# ---------- RF-22 · Edición completa desde /admin ----------
+
+
+def test_rf22_dialogo_de_edicion(client):
+    admin_html = client.get("/admin").text.replace("\r\n", "\n")
+    admin_js = client.get("/static/js/admin.js").text.replace("\r\n", "\n")
+    dialogo = admin_html[admin_html.index('<dialog id="dialogo-fotos"'):admin_html.index("</dialog>")]
+
+    # CA4: todos los datos, en un formulario fuera de lo que se repinta, rellenado solo al abrir.
+    formulario = dialogo[dialogo.index('<form id="form-editar"'):dialogo.index("</form>")]
+    for campo in ("nombre", "descripcion", "categoria_id", "precio", "stock"):
+        assert f'name="{campo}"' in formulario
+    assert dialogo.index("</form>") < dialogo.index('<div id="dialogo-fotos-contenido"></div>')
+    assert "form-editar" not in funcion_js(admin_js, "renderDialogoFotos")
+    abrir = funcion_js(admin_js, "abrirEdicion")
+    assert "campos[nombre].value = p[nombre]" in abrir and "valoresIniciales = valoresFormulario()" in abrir
+    # CA8: el diálogo explica qué se guarda cuándo.
+    assert 'Las fotos se guardan al instante; los demás campos, con "Guardar cambios".' in dialogo
+    # CA6: el error va dentro del diálogo, y al fallar no se toca el formulario ni se cierra.
+    assert 'id="error-edicion" role="alert"' in dialogo
+    guardar = funcion_js(admin_js, "guardarEdicion")
+    fallo = guardar[guardar.index("} catch (err) {"):guardar.index("} finally {")]
+    assert "mostrarErrorEdicion(err.message)" in fallo and "close()" not in fallo and ".value" not in fallo
+    # CA11: solo lo modificado, y nunca imagen_url en el cuerpo (reemplazaría la foto principal).
+    assert "const campos = camposModificados()" in guardar
+    assert "body: JSON.stringify(cambios)" in guardar and "campos.map(" in guardar
+    assert '"imagen_url"' not in admin_js[admin_js.index("const CAMPOS_EDITABLES"):admin_js.index("let idProductoFotos")]
+    # CA5: solo se actualiza su fila, y los contadores si cambia la categoría.
+    assert "actualizarFila(p, campos)" in guardar
+    assert "cargarTodo" not in guardar and "renderInventario" not in guardar
+    fila = funcion_js(admin_js, "actualizarFila")
+    assert "fila.dataset.nombre = p.nombre" in fila and "outerHTML = htmlNombre(p)" in fila
+    for etiqueta in ("Categoría de", "Precio de", "Stock de", "Más acciones de", "Acciones de"):
+        assert f'"{etiqueta}"' in fila
+    assert "guardados.includes(nombre) || intacto" in fila
+    # CA9: subir y eliminar fotos cambian solo las fotos.
+    assert "aplicarFotos(id, p)" in admin_js and "cargarTodo" not in funcion_js(admin_js, "eliminarFoto")
+    assert "cargarTodo" not in funcion_js(admin_js, "aplicarFotos")
+    # Un PUT de orden que responde después de guardar no devuelve el nombre ni el stock viejos.
+    assert "Object.assign(p, actualizado)" not in funcion_js(admin_js, "guardarOrdenes")
+    # CA10: X, fondo, Escape y "cancel" pasan por la confirmación.
+    cerrar = funcion_js(admin_js, "intentarCerrarEdicion")
+    assert cerrar.index("camposModificados().length") < cerrar.index("confirm(") < cerrar.index(".close()")
+    assert 'fondo || e.target.closest("[data-cerrar-fotos]")) return intentarCerrarEdicion()' in admin_js
+    assert admin_js.count("intentarCerrarEdicion()") == 4  # la definición, Escape, "cancel" y los clics
+    # CA7: la edición rápida de la fila sigue igual.
+    rapida = funcion_js(admin_js, "guardarProducto")
+    for campo in ("precio: Number", "stock: Number", "categoria_id: Number"):
+        assert campo in rapida
+
+
+def test_rf22_editar_nombre_y_descripcion_conserva_stock_y_fotos(client):
+    producto = un_producto(client)
+    fotos = subir_varias(client, producto["id"], [jpg(), jpg()]).json()
+    # Un pedido mientras el diálogo está abierto: como el PATCH no lleva el stock, el descuento se mantiene.
+    pedido = {"cliente": "Ana Pérez", "telefono": "3001234567", "items": [{"producto_id": producto["id"], "cantidad": 1}]}
+    assert client.post("/api/pedidos", json=pedido).status_code == 201
+
+    resp = client.patch(
+        f"/api/productos/{producto['id']}", json={"nombre": "Nombre nuevo", "descripcion": "Descripción nueva."}
+    )
+
+    assert resp.status_code == 200
+    guardado = client.get(f"/api/productos/{producto['id']}").json()
+    assert (guardado["nombre"], guardado["descripcion"]) == ("Nombre nuevo", "Descripción nueva.")
+    assert guardado["stock"] == producto["stock"] - 1
+    assert guardado["precio"] == producto["precio"]
+    assert guardado["imagenes"] == fotos["imagenes"] and guardado["imagen_url"] == fotos["imagen_url"]
+
+
+def test_rf22_nombre_repetido_da_409_sin_cambiar_nada(client):
+    uno, otro = client.get("/api/productos").json()[:2]
+
+    resp = client.patch(f"/api/productos/{uno['id']}", json={"nombre": otro["nombre"], "descripcion": "No debe quedar."})
+
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == "Ya existe un producto con ese nombre"
+    assert client.get(f"/api/productos/{uno['id']}").json() == uno
