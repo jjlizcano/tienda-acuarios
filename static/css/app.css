@@ -371,7 +371,12 @@
   }
   .dialogo-eliminar::backdrop { background: var(--color-velo, rgb(15 23 42 / 0.45)); }
 
-  /* Diálogo de fotos de /admin (RF-18 CA4). margin: auto lo centra pese al reset de Tailwind. */
+  /* Nombre del inventario que lleva a la tienda (RF-22 CA1). */
+  .enlace-nombre { text-underline-offset: 4px; }
+  .enlace-nombre:hover, .enlace-nombre:focus-visible { color: var(--color-acento); text-decoration: underline; }
+
+  /* Diálogo de edición de /admin (RF-22, con la galería de RF-18 CA4). margin: auto lo centra pese al
+     reset de Tailwind. Cabecera y pie quedan fijos y se desplaza el cuerpo, también en pantallas bajas. */
   /* Número de fotos sobre la miniatura del inventario, si tiene más de una. */
   .contador-fotos {
     position: absolute;
@@ -391,11 +396,15 @@
   .dialogo-fotos {
     width: min(40rem, calc(100vw - 2rem));
     max-height: calc(100vh - 2rem);
+    max-height: calc(100dvh - 2rem);
     margin: auto;
     padding: 0;
     border-radius: var(--radio-lg);
     color: var(--color-texto);
   }
+  .dialogo-fotos[open] { display: flex; flex-direction: column; }
+  /* relative: si no, el selector de archivos (sr-only) escapa del cuerpo y el diálogo gana otro scroll. */
+  .dialogo-fotos > .cuerpo-dialogo { position: relative; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
   /* Navegadores antiguos no heredan variables en ::backdrop: valor de respaldo igual a --color-velo. */
   .dialogo-fotos::backdrop { background: var(--color-velo, rgb(15 23 42 / 0.45)); }
 
