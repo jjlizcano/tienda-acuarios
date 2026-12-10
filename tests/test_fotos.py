@@ -767,6 +767,8 @@ def test_rf22_dialogo_de_edicion(client):
     # CA9: subir y eliminar fotos cambian solo las fotos.
     assert "aplicarFotos(id, p)" in admin_js and "cargarTodo" not in funcion_js(admin_js, "eliminarFoto")
     assert "cargarTodo" not in funcion_js(admin_js, "aplicarFotos")
+    # Un PUT de orden que responde después de guardar no devuelve el nombre ni el stock viejos.
+    assert "Object.assign(p, actualizado)" not in funcion_js(admin_js, "guardarOrdenes")
     # CA10: X, fondo, Escape y "cancel" pasan por la confirmación.
     cerrar = funcion_js(admin_js, "intentarCerrarEdicion")
     assert cerrar.index("camposModificados().length") < cerrar.index("confirm(") < cerrar.index(".close()")
