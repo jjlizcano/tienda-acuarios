@@ -228,3 +228,27 @@ def test_rf19_estilos_de_la_lista_ordenable(client):
     assert "position: fixed" in fantasma and "pointer-events: none" in fantasma
     assert "transition" not in fantasma and "animation" not in fantasma  # sin animaciones (movimiento reducido)
     assert "opacity" in regla(app, ".btn-mover:disabled")
+
+
+# RF-21 · Detalle de producto en pantallas bajas
+
+
+def test_rf21_detalle_en_pantallas_bajas(client):
+    app = texto(client, HOJAS[1])
+    index = texto(client, "/")
+    tienda = texto(client, "/static/js/tienda.js")
+
+    panel = regla(app, ".panel-detalle")
+    assert panel.index("max-height: 92vh") < panel.index("max-height: 92dvh")  # respaldo primero
+    assert "overscroll-behavior: contain" in panel
+    assert re.search(r"@media \(min-width: 640px\) \{\s*\.panel-detalle \{ max-height: 100%; \}", app)
+    assert "max-h-[92vh]" not in index and "dialogo panel-detalle" in index
+    # La X va en una envoltura sticky de alto 0, así que no se desplaza con el contenido.
+    assert re.search(r'<div class="sticky top-0 z-10 h-0">\s*<button type="button" data-cerrar-detalle', tienda)
+    # Un único bloqueo del fondo, en <html>, para el carrito y el detalle.
+    assert "function actualizarBloqueoFondo" in tienda
+    assert tienda.count("actualizarBloqueoFondo();") == 3
+    assert 'document.documentElement.classList.toggle("overflow-hidden"' in tienda
+    assert "document.body.classList" not in tienda
+    # Cada apertura empieza arriba (sin esto, el panel conserva el desplazamiento anterior).
+    assert '$("detalle-contenido").scrollTop = 0;' in tienda

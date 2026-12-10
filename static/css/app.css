@@ -347,6 +347,16 @@
     box-shadow: var(--sombra-flotante);
   }
 
+  /* Detalle de producto en pantallas bajas (RF-21): dvh descuenta las barras del navegador móvil. */
+  .panel-detalle {
+    max-height: 92vh;
+    max-height: 92dvh;
+    overscroll-behavior: contain;
+  }
+  @media (min-width: 640px) {
+    .panel-detalle { max-height: 100%; } /* el velo ya tiene padding: cubre el celular apaisado */
+  }
+
   .cerrar-flotante { background: var(--color-superficie); border: var(--borde); }
 
   /* Confirmación de la eliminación definitiva (RF-20). */

@@ -171,7 +171,11 @@ Verificación en navegador: los criterios de interfaz se recorrieron en el naveg
 
 ## Pendientes
 
-_Ninguno por ahora._
+- [ ] **RF-21 · Detalle de producto usable en pantallas bajas** — en el celular la X quedaba fuera de la pantalla y el gesto podía mover el catálogo.
+  - CA1: el alto máximo del detalle usa `92dvh` con respaldo `92vh`; desde 640 px de ancho no supera el espacio disponible del velo. *(`test_rf21_detalle_en_pantallas_bajas`; en el navegador de Orca: a 390×600 el panel va de 48 a 600 px, a 844×390 de 24 a 366 y a 1280×800 de 24 a 776. **No verificado en un celular real** (Safari iOS y Chrome Android): la emulación no distingue `vh` de `dvh`)*
+  - CA2: al desplazar el detalle, la X sigue visible arriba y cierra. *(`test_rf21_detalle_en_pantallas_bajas`; en el navegador, en los tres tamaños: al final del scroll la X (44×44 px) no cambia de sitio y un clic cierra)*
+  - CA3: el detalle se desplaza por dentro sin mover el catálogo, que conserva su posición al cerrar. *(en el navegador, en los tres tamaños: con la rueda al final del detalle, `scrollY` del catálogo no cambia, tampoco al cerrar, y el encabezado sigue en 0. El gesto táctil queda por probar en un celular real)*
+  - CA4: sin regresiones en galería, carrito, Atrás/Escape y escritorio. Cada apertura del detalle empieza arriba. *(`uv run pytest`: 156 tests; en el navegador, en los tres tamaños: galería con flecha y teclado, "Ver carrito" (el fondo sigue bloqueado hasta cerrar el carrito), Escape, Atrás y reapertura con el panel arriba)*
 
 ## Descartados
 
