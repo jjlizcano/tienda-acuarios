@@ -113,7 +113,14 @@ function abrirCarrito(abrir) {
   $("carrito").setAttribute("aria-hidden", String(!abrir));
   $("overlay").classList.toggle("opacity-0", !abrir);
   $("overlay").classList.toggle("pointer-events-none", !abrir);
-  document.body.classList.toggle("overflow-hidden", abrir);
+  actualizarBloqueoFondo();
+}
+
+/** El catálogo no se desplaza con el carrito o el detalle abiertos (RF-21). Solo en <html>: bloquear
+    también body rompería el encabezado sticky. */
+function actualizarBloqueoFondo() {
+  const carritoAbierto = !$("carrito").classList.contains("translate-x-full");
+  document.documentElement.classList.toggle("overflow-hidden", carritoAbierto || detalleAbierto());
 }
 
 // ---------- Catálogo ----------
@@ -229,7 +236,8 @@ async function abrirDetalle(id, desdeCatalogo = false) {
   precargarFotos(producto);
   document.title = `${producto.nombre} · Acuaviver`;
   $("detalle").classList.replace("hidden", "flex");
-  document.body.classList.add("overflow-hidden");
+  actualizarBloqueoFondo();
+  $("detalle-contenido").scrollTop = 0; // la X es sticky: enfocarla ya no devuelve el panel arriba
   $("detalle-contenido").querySelector("[data-cerrar-detalle]").focus();
 }
 
@@ -238,8 +246,7 @@ function ocultarDetalle() {
   productoEnDetalle = null;
   document.title = TITULO_TIENDA;
   $("detalle").classList.replace("flex", "hidden");
-  const carritoAbierto = !$("carrito").classList.contains("translate-x-full");
-  if (!carritoAbierto) document.body.classList.remove("overflow-hidden");
+  actualizarBloqueoFondo();
 }
 
 /** Cerrar vuelve a "/": si el detalle se abrió desde el catálogo, deshace su entrada del historial. */
@@ -342,9 +349,11 @@ function renderDetalle() {
   const agotado = p.stock <= 0;
   const whatsapp = urlWhatsappProducto(p);
   $("detalle-contenido").innerHTML = `
-    <button type="button" data-cerrar-detalle aria-label="Cerrar detalle" class="btn-icono cerrar-flotante absolute right-3 top-3 z-10">
-      <svg class="size-5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z"/></svg>
-    </button>
+    <div class="sticky top-0 z-10 h-0">
+      <button type="button" data-cerrar-detalle aria-label="Cerrar detalle" class="btn-icono cerrar-flotante absolute right-3 top-3 size-11">
+        <svg class="size-5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z"/></svg>
+      </button>
+    </div>
     <div class="grid sm:grid-cols-2 sm:items-center">
       <div class="galeria sm:m-5 sm:mr-0">
         <div id="galeria-foto" class="imagen-producto sm:rounded-[10px]">
