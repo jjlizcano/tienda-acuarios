@@ -2,6 +2,24 @@
 
 MVP de una tienda de acuariofilia: catálogo con búsqueda, carrito y pedidos que se guardan en la base de datos y se envían por WhatsApp (`wa.me`). Backend en FastAPI + SQLite que también sirve un frontend estático (HTML, Tailwind por CDN y JavaScript sin build), con un panel de administración de productos.
 
+## Capturas de pantalla
+
+### Catálogo principal en escritorio
+
+![Catálogo principal en escritorio](docs/capturas/catalogo-desktop.png)
+
+### Detalle de producto con galería de fotos
+
+![Detalle de producto con galería de fotos](docs/capturas/detalle-galeria.png)
+
+### Vista móvil responsiva
+
+![Vista móvil responsiva](docs/capturas/detalle-movil.png)
+
+### Gestión de productos en `/admin`
+
+![Gestión de productos en /admin](docs/capturas/admin-productos.png)
+
 ## Requisitos
 
 - [uv](https://docs.astral.sh/uv/)
@@ -37,7 +55,7 @@ Las fotos subidas se guardan en `MEDIA_DIR`, que debe estar en un volumen para n
 
 ```yaml
 services:
-  tienda:
+  web:
     environment:
       MEDIA_DIR: /app/data/media
     volumes:
@@ -93,6 +111,31 @@ Las BD creadas por versiones anteriores (con `create_all`) tienen las tablas per
 4. Ejecuta `uv run pytest`: `test_migraciones_coinciden_con_los_modelos` falla si un modelo cambió sin su migración.
 
 Ya no hace falta borrar `acuarios.db` al cambiar un modelo.
+
+## Despliegue en producción
+
+La tienda está publicada en <https://acuaviver.kiskasoft.com>, en una máquina virtual Ubuntu de Oracle Cloud Infrastructure (OCI).
+
+### Arquitectura
+
+Se ejecuta con Docker Compose y dos servicios (sus archivos de configuración no están versionados en este repositorio):
+
+| Servicio | Función |
+|---|---|
+| `caddy` (`caddy:2-alpine`) | Proxy inverso. Atiende el tráfico público con HTTPS y certificados automáticos de Let's Encrypt. |
+| `web` | La app (FastAPI con Uvicorn), que escucha en el puerto `8000` de la red interna de Compose, detrás de `caddy`. |
+
+- La base de datos SQLite y las fotos subidas se guardan fuera del contenedor, en un volumen (ver [Fotos de productos en Docker](#fotos-de-productos-en-docker)), así que se conservan al reconstruirlo.
+- Al arrancar, la app aplica las migraciones pendientes (`alembic upgrade head`). Antes de actualizar, haz una copia de la BD como indica el [procedimiento en producción](#procedimiento-en-producción).
+
+### Rutas principales
+
+| Ruta | Contenido | Acceso |
+|---|---|---|
+| [`/`](https://acuaviver.kiskasoft.com/) | Catálogo y carrito | Público |
+| `/producto/{id}` | Detalle de un producto | Público |
+| [`/admin`](https://acuaviver.kiskasoft.com/admin) | Panel de administración | La página carga sin token; guardar cambios y ver los productos inactivos exige `ADMIN_TOKEN` |
+| [`/docs`](https://acuaviver.kiskasoft.com/docs) | Documentación interactiva de la API | Público |
 
 ## Pruebas
 
