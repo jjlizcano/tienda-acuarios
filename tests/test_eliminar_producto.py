@@ -330,6 +330,40 @@ def test_admin_confirma_antes_de_eliminar_definitivamente(client):
     assert "irreversible" in pagina and "sus fotos" in pagina
 
 
+# RF-10 CA7 y RF-20 CA6: "Guardar" y un menú (⋮) en cada fila. El comportamiento (posición, Escape,
+# teclado, ancho) se verificó en el navegador; aquí se fija lo que lo sostiene.
+
+
+def test_admin_cada_fila_tiene_guardar_y_un_menu_de_acciones(client):
+    js = client.get("/static/js/admin.js").text.replace("\r\n", "\n")
+    css = client.get("/static/css/app.css").text.replace("\r\n", "\n")
+    inicio = js.index("function renderInventario")
+    fila = js[inicio:js.index("\n}\n", inicio)]
+
+    assert fila.count("data-guardar") == 1
+    assert fila.count("popovertarget=") == 1 and 'popover="auto"' in fila
+    # El menú queda dentro del <tr>, que es lo que usa el handler de la tabla.
+    assert fila.index("<tr ") < fila.index('popover="auto"') < fila.index("</tr>")
+    # `display` solo con el menú abierto: si no, anularía el ocultado del popover.
+    base = css[css.index(".menu-acciones {"):]
+    assert "display" not in base[:base.index("}")]
+    assert ".menu-acciones:popover-open { display: flex;" in css
+    assert 'window.addEventListener("scroll", cerrarMenuAcciones, true)' in js
+    assert 'window.addEventListener("resize", cerrarMenuAcciones)' in js
+
+
+def test_admin_el_menu_dice_eliminar_y_el_dialogo_no_cambia(client):
+    js = client.get("/static/js/admin.js").text.replace("\r\n", "\n")
+    pagina = client.get("/admin").text
+    activas = js[js.index("${p.activo\n"):js.index("data-reactivar class")]
+
+    assert "data-eliminar-definitivo" not in activas and "Reactivar" not in activas
+    assert js.count(">Eliminar</button>`}") == 1  # cierra la rama de las inactivas
+    assert "Eliminar definitivamente</button>" not in js
+    assert '>Eliminar definitivamente</h2>' in pagina
+    assert '>Eliminar definitivamente</button>' in pagina
+
+
 def test_definitivo_de_un_producto_activo_da_409_sin_borrar_nada(client):
     prime = producto_por_nombre(client, "Seachem Prime 250 ml")
     urls = subir_fotos(client, prime["id"])
