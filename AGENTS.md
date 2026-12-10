@@ -38,6 +38,11 @@ Estas reglas no son sugerencias. Si una tarea parece exigir romper alguna, deten
 
 - **El repo mantiene `docs/REQUERIMIENTOS.md`** con los requerimientos implementados (`[x]`) y los pendientes (`[ ]`).
 - **Antes de escribir código** para una funcionalidad nueva, regístrala como `[ ]` con un ID (`RF-<n>`) y sus criterios de aceptación verificables (comprobables con un test o un paso concreto). Si el requerimiento no está o es ambiguo, propón el texto y espera la aprobación.
+- **No todo cambio es un RF nuevo:**
+  - **Funcionalidad nueva:** RF nuevo.
+  - **Ajuste a algo que ya existe** (texto, diseño, comportamiento): añade o corrige criterios en el RF existente y tacha (`~~…~~`) lo reemplazado. Un criterio nuevo en un RF ya marcado `[x]` lleva `(pendiente)` hasta tener test o verificación. También se propone antes de escribir código.
+  - **Error** (no se cumple lo que un RF ya dice): el requerimiento no cambia; arréglalo y añade un test.
+  - **Errata que no afecta a ningún criterio:** no se toca `docs/REQUERIMIENTOS.md`.
 - **Marca `[x]` solo cuando** todos sus criterios tienen test o verificación y la suite está en verde, en el mismo PR que lo implementa.
 - **No borres requerimientos.** Si uno se descarta o se reemplaza, márcalo como `~~descartado~~` con el motivo.
 
