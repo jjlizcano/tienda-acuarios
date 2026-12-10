@@ -534,6 +534,22 @@
   .tabla tbody tr:last-child td { border-bottom: 0; }
   .tabla tbody tr:hover { background: var(--color-fondo); }
 
+  /* Menú de acciones de cada fila (RF-10 CA7). Es un popover: `display` solo en :popover-open,
+     o se vería siempre. admin.js le da `top` y `left`. */
+  .menu-acciones {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    padding: var(--esp-2);
+    min-width: 9rem;
+    background: var(--color-superficie);
+    border: var(--borde);
+    border-radius: var(--radio-md);
+    box-shadow: var(--sombra-flotante);
+    color: var(--color-texto);
+  }
+  .menu-acciones:popover-open { display: flex; flex-direction: column; gap: var(--esp-2); }
+
   /* ---------- Notificación ---------- */
   .toast {
     width: max-content;
