@@ -6,7 +6,7 @@ Reglas (ver `AGENTS.md`, sección "Requerimientos"): todo requerimiento nuevo se
 
 Tests: `tests/test_api.py`, `tests/test_inventario.py` (fija el comportamiento existente al hacer el inventario), `tests/test_eliminar_producto.py` (RF-10 y RF-20), `tests/test_categorias.py`, `tests/test_fotos.py`, `tests/test_detalle.py`, `tests/test_configuracion.py`, `tests/test_diseno.py` y `tests/test_migraciones.py`.
 
-Verificación en navegador: los criterios de interfaz se recorrieron en el navegador de Orca con la app en una BD temporal y `ADMIN_TOKEN` definido. El detalle está en el PR de RF-11 (`feat/categorias`), que cubre RF-9, RF-10 CA7 y RF-11 CA10, en el de RF-12/RF-13 (`feat/fotos-y-detalle`), en el de RF-14 (`feat/config-whatsapp`), en el de RF-15 (`feat/rediseno-ui`) en el de RF-16 (`ui-redesign`), en el de RF-17 (`feat/fotos-avif`), en el de RF-18 (`more-photos`) y en el de RF-19 (`drag-drop-photos`).
+Verificación en navegador: los criterios de interfaz se recorrieron en el navegador de Orca con la app en una BD temporal y `ADMIN_TOKEN` definido. El detalle está en el PR de RF-11 (`feat/categorias`), que cubre RF-9, RF-10 CA7 (antes de quitar su confirmación) y RF-11 CA10, en el de RF-12/RF-13 (`feat/fotos-y-detalle`), en el de RF-14 (`feat/config-whatsapp`), en el de RF-15 (`feat/rediseno-ui`) en el de RF-16 (`ui-redesign`), en el de RF-17 (`feat/fotos-avif`), en el de RF-18 (`more-photos`) y en el de RF-19 (`drag-drop-photos`).
 
 ## Implementados
 
