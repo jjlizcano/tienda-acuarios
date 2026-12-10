@@ -665,12 +665,26 @@ def test_rf19_interfaz_para_reordenar_en_el_dialogo(client):
     fallo = guardar[guardar.index("} catch (err) {"):]
     assert "Object.assign(p, ordenesConfirmados.get(id)" in fallo
     assert "actualizarMiniaturaFila(p)" in fallo and "renderDialogoFotos()" in fallo
-    assert "err.status === 422" in guardar and "cargarTodo()" in guardar
+    assert "err.status === 422) await recargarFotos(id)" in guardar
     assert "error.status = resp.status" in comun_js
     # La fila solo cambia su miniatura.
     assert "boton.outerHTML = htmlBotonFotos(p)" in funcion_js(admin_js, "actualizarMiniaturaFila")
     # Subir o eliminar espera al orden pendiente, para no pisarlo al recargar.
     assert "await guardadoDeOrden" in funcion_js(admin_js, "eliminarFoto")
+
+
+def test_rf19_un_422_al_reordenar_relee_solo_ese_producto(client):
+    admin_js = client.get("/static/js/admin.js").text.replace("\r\n", "\n")
+
+    # Recargar todo repintaría la tabla y borraría lo escrito sin guardar en las filas (RF-22 CA9).
+    guardar = funcion_js(admin_js, "guardarOrdenes")
+    recargar = funcion_js(admin_js, "recargarFotos")
+    for funcion in (guardar, recargar, funcion_js(admin_js, "aplicarFotos")):
+        assert "cargarTodo" not in funcion and "renderInventario" not in funcion and "form-editar" not in funcion
+    # De la lista de admin, que incluye los inactivos; aplicarFotos actualiza la fila y el diálogo.
+    assert 'adminApi("/api/productos?incluir_inactivos=true")' in recargar and "aplicarFotos(id, actual)" in recargar
+    # Si la relectura falla, el error también se ve en el diálogo.
+    assert "recargarFotos(id).catch((e) => avisarErrorFotos(id, e.message))" in guardar
 
 
 def test_rf19_vista_previa_ordenable_al_crear(client):
