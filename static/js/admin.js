@@ -666,6 +666,13 @@ function aplicarFotos(id, { imagenes, imagen_url }) {
   if (idProductoFotos === id && $("dialogo-fotos").open) renderDialogoFotos();
 }
 
+/** Relee las fotos del producto. De la lista de admin: el GET público da 404 si está inactivo. */
+async function recargarFotos(id) {
+  const productos = await adminApi("/api/productos?incluir_inactivos=true");
+  const actual = productos.find((x) => x.id === id);
+  if (actual) aplicarFotos(id, actual);
+}
+
 // Guardado automático del orden (RF-19 CA6): el diálogo cambia al momento (optimista) y los PUT van
 // de uno en uno; mientras uno está en curso, los movimientos se acumulan y solo se envía el último orden.
 const ordenesPendientes = new Set(); // ids de productos con un orden sin enviar
@@ -711,8 +718,8 @@ async function guardarOrdenes() {
         avisarErrorFotos(id, `No se pudo guardar el orden de las fotos: ${err.message}`, "error");
         actualizarMiniaturaFila(p);
         if (idProductoFotos === id && $("dialogo-fotos").open) renderDialogoFotos();
-        // 422: la galería cambió en otra pestaña; se recarga para mostrar la real.
-        if (err.status === 422) await cargarTodo().catch((e) => mostrarToast(e.message, "error"));
+        // 422: la galería cambió en otra pestaña; se relee solo este producto, para no borrar lo escrito.
+        if (err.status === 422) await recargarFotos(id).catch((e) => avisarErrorFotos(id, e.message));
       }
     }
   } finally {
@@ -764,10 +771,7 @@ async function eliminarFoto(boton) {
     await guardadoDeOrden; // primero el orden pendiente, para no pisarlo al recargar
     await adminApi(`/api/productos/${p.id}/imagenes/${boton.dataset.eliminarFoto}`, { method: "DELETE" });
     mostrarToast(`Foto de "${p.nombre}" eliminada`);
-    // El DELETE no devuelve nada, y el producto puede estar inactivo: se lee de la lista de admin.
-    const productos = await adminApi("/api/productos?incluir_inactivos=true");
-    const actual = productos.find((x) => x.id === p.id);
-    if (actual) aplicarFotos(p.id, actual);
+    await recargarFotos(p.id); // el DELETE no devuelve nada
   } catch (err) {
     avisarErrorFotos(p.id, err.message);
     boton.disabled = false;
