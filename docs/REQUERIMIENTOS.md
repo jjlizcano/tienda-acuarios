@@ -51,14 +51,14 @@ Verificación en navegador: los criterios de interfaz se recorrieron en el naveg
   - CA2: un nuevo arranque no vuelve a sembrar ni pisa los cambios hechos desde admin. *(`test_semilla_no_se_repite_ni_pisa_cambios`)*
   - CA3: `/` y `/admin` devuelven sus páginas HTML. *(`test_paginas_tienda_y_admin`)*
 
-- [x] **RF-10 · Eliminar (desactivar) productos desde /admin** — borrado lógico con columna `activo` *(tests en `tests/test_eliminar_producto.py`)*
+- [x] **RF-10 · Desactivar productos desde /admin** — borrado lógico con columna `activo` *(tests en `tests/test_eliminar_producto.py`)*
   - CA1: `DELETE /api/productos/{id}` → 204 y el producto queda con `activo = false`; no se borra la fila. Repetirlo también da 204. *(`test_eliminar_desactiva_sin_borrar_la_fila`, `test_eliminar_dos_veces_sigue_dando_204`)*
   - CA2: con `ADMIN_TOKEN` definido, sin token válido → 401; id inexistente → 404. *(`test_eliminar_exige_token_si_esta_configurado`, `test_eliminar_inexistente_da_404`)*
   - CA3: `GET /api/productos` (catálogo público) no incluye productos inactivos, tampoco al filtrar o buscar. *(`test_catalogo_publico_oculta_inactivos_tambien_al_filtrar_y_buscar`)*
   - CA4: un pedido que incluye un producto inactivo → 400 "Productos no disponibles: <nombre>", sin descontar stock. *(`test_pedido_con_producto_inactivo_da_400`)*
   - CA5: los pedidos anteriores que incluían el producto conservan sus líneas (nombre, precio y cantidad originales). *(`test_pedidos_anteriores_conservan_sus_lineas`)*
   - CA6: el panel `/admin` lista también los productos inactivos (`GET /api/productos?incluir_inactivos=true`, que exige el token si está configurado), marcados como tales, y permite reactivarlos (`PATCH /api/productos/{id}` con `{"activo": true}` → 200 y el producto vuelve al catálogo público). *(`test_admin_lista_inactivos_marcados`, `test_listar_inactivos_exige_token_si_esta_configurado`, `test_reactivar_producto`)*
-  - CA7: en `/admin`, "Eliminar" pide confirmación antes de llamar a la API. *(`test_admin_js_pide_confirmacion_antes_de_eliminar`; en el navegador: cancelar no cambia nada, aceptar deja el producto "Inactivo" con "Reactivar" y lo quita de la tienda, y "Reactivar" lo devuelve)*
+  - CA7: en `/admin`, ~~"Eliminar" pide confirmación antes de llamar a la API~~ el botón de las filas activas dice "Desactivar" y llama a `DELETE /api/productos/{id}` directamente, sin confirmación, porque se deshace con "Reactivar". "Eliminar definitivamente" conserva su diálogo (RF-20 CA6). *(`test_admin_js_desactiva_sin_confirmacion`, `test_admin_confirma_antes_de_eliminar_definitivamente`)*
   - CA8: la migración de Alembic `0002` añade la columna con valor `true` para los productos existentes, sin perder datos de una BD ya en uso. *(`test_migracion_0002_deja_activos_los_productos_existentes`, `test_migraciones_coinciden_con_los_modelos`)*
 
 - [x] **RF-9 · Interfaz web de tienda y administración** *(verificado en el navegador de Orca)*
