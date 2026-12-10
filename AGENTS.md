@@ -40,7 +40,7 @@ Estas reglas no son sugerencias. Si una tarea parece exigir romper alguna, deten
 - **Antes de escribir código** para una funcionalidad nueva, regístrala como `[ ]` con un ID (`RF-<n>`) y sus criterios de aceptación verificables (comprobables con un test o un paso concreto). Si el requerimiento no está o es ambiguo, propón el texto y espera la aprobación.
 - **No todo cambio es un RF nuevo:**
   - **Funcionalidad nueva:** RF nuevo.
-  - **Ajuste a algo que ya existe** (texto, diseño, comportamiento): añade o corrige criterios en el RF existente y tacha (`~~…~~`) lo reemplazado. Un criterio nuevo en un RF ya marcado `[x]` lleva `(pendiente)` hasta tener test o verificación. También se propone antes de escribir código.
+  - **Ajuste a algo que ya existe** (texto, diseño, comportamiento): añade o corrige criterios en el RF existente y tacha (`~~…~~`) lo reemplazado. Si añades o corriges un criterio en un RF marcado `[x]`, el encabezado del RF baja temporalmente a `[ ]` y ese criterio lleva `(pendiente)`. Cuando tenga test o verificación y la suite esté en verde, quita `(pendiente)`; el RF vuelve a `[x]` cuando no quede ninguno. También se propone antes de escribir código.
   - **Error** (no se cumple lo que un RF ya dice): el requerimiento no cambia; arréglalo y añade un test.
   - **Errata que no afecta a ningún criterio:** no se toca `docs/REQUERIMIENTOS.md`.
 - **Marca `[x]` solo cuando** todos sus criterios tienen test o verificación y la suite está en verde, en el mismo PR que lo implementa.
