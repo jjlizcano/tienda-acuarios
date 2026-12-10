@@ -25,6 +25,8 @@ const CAMPO_TABLA = "campo campo-sm";
 
 const BOTON_TABLA = "btn btn-sm";
 
+const SVG_MENU = '<svg class="size-5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><circle cx="10" cy="4" r="1.5"/><circle cx="10" cy="10" r="1.5"/><circle cx="10" cy="16" r="1.5"/></svg>';
+
 // ---------- Pestañas (RF-15) ----------
 
 const pestanas = [...document.querySelectorAll("[data-pestana]")];
@@ -96,7 +98,7 @@ function renderInventario() {
       <td>
         <div class="flex items-center gap-3">
           ${htmlBotonFotos(p)}
-          <span class="min-w-40 font-semibold ${p.activo ? "" : "meta"}">${escaparHTML(p.nombre)}</span>
+          <span class="min-w-40 wrap-anywhere font-semibold ${p.activo ? "" : "meta"}">${escaparHTML(p.nombre)}</span>
           ${p.activo ? "" : '<span class="etiqueta agotado">Inactivo</span>'}
         </div>
       </td>
@@ -105,15 +107,58 @@ function renderInventario() {
       </td>
       <td><input name="precio" type="number" min="1" step="1" value="${p.precio}" aria-label="Precio de ${escaparHTML(p.nombre)}" class="${CAMPO_TABLA} w-28"></td>
       <td><input name="stock" type="number" min="0" step="1" value="${p.stock}" aria-label="Stock de ${escaparHTML(p.nombre)}" class="${CAMPO_TABLA} w-20"></td>
-      <td class="whitespace-nowrap text-right">
-        <button type="button" data-guardar class="${BOTON_TABLA} btn-secundario">Guardar</button>
-        ${p.activo
-          ? `<button type="button" data-desactivar class="${BOTON_TABLA} btn-peligro">Desactivar</button>`
-          : `<button type="button" data-reactivar class="${BOTON_TABLA} btn-secundario disponible">Reactivar</button>
-             <button type="button" data-eliminar-definitivo class="${BOTON_TABLA} btn-peligro-solido">Eliminar definitivamente</button>`}
+      <td>
+        <div class="flex justify-end gap-2">
+          <button type="button" data-guardar class="${BOTON_TABLA} btn-secundario">Guardar</button>
+          <button type="button" popovertarget="menu-acciones-${p.id}" class="${BOTON_TABLA} btn-secundario"
+            title="Más acciones" aria-label="Más acciones de ${escaparHTML(p.nombre)}">${SVG_MENU}</button>
+        </div>
+        <div id="menu-acciones-${p.id}" popover="auto" role="group" aria-label="Acciones de ${escaparHTML(p.nombre)}" class="menu-acciones">
+          ${p.activo
+            ? `<button type="button" data-desactivar class="${BOTON_TABLA} btn-peligro">Desactivar</button>`
+            : `<button type="button" data-reactivar class="${BOTON_TABLA} btn-secundario disponible">Reactivar</button>
+               <button type="button" data-eliminar-definitivo class="${BOTON_TABLA} btn-peligro-solido">Eliminar</button>`}
+        </div>
       </td>
     </tr>`).join("");
 }
+
+// ---------- Menú de acciones de cada fila (RF-10 CA7) ----------
+// popover="auto" lo pinta en la capa superior (la tabla no lo recorta) y da gratis Escape, el clic
+// fuera y que solo haya uno abierto. Aquí solo se coloca junto a su botón y se cierra al moverse.
+
+function cerrarMenuAcciones() {
+  document.querySelector(".menu-acciones:popover-open")?.hidePopover();
+}
+
+/** Debajo del botón y alineado a su derecha; hacia arriba si no cabe. */
+function colocarMenuAcciones(menu) {
+  const boton = document.querySelector(`[popovertarget="${menu.id}"]`).getBoundingClientRect();
+  const { offsetWidth: ancho, offsetHeight: alto } = menu;
+  const margen = 4;
+  const abajo = boton.bottom + margen + alto <= document.documentElement.clientHeight;
+  const maximo = document.documentElement.clientWidth - ancho - margen;
+  menu.style.top = `${abajo ? boton.bottom + margen : boton.top - margen - alto}px`;
+  menu.style.left = `${Math.max(margen, Math.min(boton.right - ancho, maximo))}px`;
+}
+
+// "toggle" no burbujea: se escucha en la fase de bajada.
+$("tabla").addEventListener("toggle", (e) => {
+  if (e.target.matches(".menu-acciones") && e.newState === "open") colocarMenuAcciones(e.target);
+}, true);
+
+// Al salir del menú con Tab, se cierra.
+$("tabla").addEventListener("focusout", (e) => {
+  const menu = e.target.closest(".menu-acciones");
+  const destino = e.relatedTarget;
+  if (menu && destino && !menu.contains(destino) && destino.getAttribute("popovertarget") !== menu.id) {
+    menu.hidePopover();
+  }
+});
+
+// El menú es fijo: si la página o la tabla se desplazan, dejaría de estar junto a su botón.
+window.addEventListener("scroll", cerrarMenuAcciones, true);
+window.addEventListener("resize", cerrarMenuAcciones);
 
 function renderCategorias() {
   const usos = {};
@@ -583,6 +628,12 @@ $("dialogo-fotos").addEventListener("click", (e) => {
 $("tabla").addEventListener("click", (e) => {
   const fila = e.target.closest("tr");
   if (e.target.closest("[data-fotos]")) return abrirFotos(Number(fila.dataset.id));
+  // Elegir una acción cierra el menú y devuelve el foco a su botón (también al cerrar el diálogo).
+  const menu = e.target.closest(".menu-acciones");
+  if (menu && e.target.closest("button")) {
+    menu.hidePopover();
+    fila.querySelector("[popovertarget]").focus();
+  }
   const desactivar = e.target.closest("[data-desactivar]");
   if (desactivar) return desactivarProducto(fila, desactivar);
   if (e.target.closest("[data-eliminar-definitivo]")) return abrirEliminarDefinitivo(fila);
