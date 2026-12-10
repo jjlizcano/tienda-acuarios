@@ -308,8 +308,11 @@ let cambioFoto = 0;
 async function fundirFoto(html) {
   const cambio = ++cambioFoto;
   const marco = $("galeria-foto");
-  for (const capa of marco.querySelectorAll(".foto-entrante, .foto-saliente")) capa.remove();
-  const anterior = marco.firstElementChild;
+  // Se parte de la capa que más se ve: a mitad de un fundido, quitarla dejaría ver el fondo.
+  const opacidad = (capa) => Number(getComputedStyle(capa).opacity);
+  const [anterior, ...sobrantes] = [...marco.children].sort((a, b) => opacidad(b) - opacidad(a));
+  for (const capa of sobrantes) capa.remove();
+  anterior.classList.remove("foto-saliente");
   const entrante = document.createElement("div");
   entrante.className = "foto-capa foto-entrante";
   entrante.innerHTML = html;
@@ -322,7 +325,8 @@ async function fundirFoto(html) {
   anterior.classList.add("foto-saliente");
   // Sin transición (movimiento reducido) no hay animaciones y la anterior se quita enseguida.
   await Promise.allSettled(anterior.getAnimations().map((a) => a.finished));
-  anterior.remove();
+  // Otro cambio puede haber recuperado esta capa (su transición se cancela): entonces no se quita.
+  if (cambio === cambioFoto) anterior.remove();
 }
 
 /** Descarga las demás fotos al abrir el detalle, para que el cambio con las flechas no parpadee. */
