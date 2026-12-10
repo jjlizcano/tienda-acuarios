@@ -132,9 +132,48 @@
     </section>
   </main>
 
-  <!-- Galería de un producto (RF-18 CA4): se abre desde la miniatura de cada fila. -->
+  <!-- Edición completa de un producto (RF-22), con su galería (RF-18 CA4): se abre desde "Editar" o desde
+       la foto de la fila. El formulario se rellena solo al abrir; solo la galería se repinta. -->
   <dialog id="dialogo-fotos" class="dialogo dialogo-fotos" aria-labelledby="dialogo-fotos-titulo">
-    <div id="dialogo-fotos-contenido"></div>
+    <div class="separado-abajo flex items-center justify-between gap-3 px-5 py-4">
+      <h2 id="dialogo-fotos-titulo" class="min-w-0 wrap-anywhere text-lg font-bold"></h2>
+      <button type="button" data-cerrar-fotos aria-label="Cerrar" class="btn-icono">
+        <svg class="size-5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z"/></svg>
+      </button>
+    </div>
+    <div data-desplazable class="cuerpo-dialogo px-5 py-4">
+      <form id="form-editar" class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <label class="block sm:col-span-2">
+          <span class="etiqueta-campo">Nombre</span>
+          <input name="nombre" required minlength="2" maxlength="120" class="campo">
+        </label>
+        <label class="block sm:col-span-2">
+          <span class="etiqueta-campo">Descripción corta</span>
+          <textarea name="descripcion" required maxlength="300" rows="3" class="campo"></textarea>
+        </label>
+        <label class="block sm:col-span-2">
+          <span class="etiqueta-campo">Categoría</span>
+          <select name="categoria_id" required class="campo"></select>
+        </label>
+        <label class="block">
+          <span class="etiqueta-campo">Precio (COP)</span>
+          <input name="precio" type="number" required min="1" step="1" class="campo">
+        </label>
+        <label class="block">
+          <span class="etiqueta-campo">Stock</span>
+          <input name="stock" type="number" required min="0" step="1" class="campo">
+        </label>
+      </form>
+      <h3 class="separado mt-5 pt-4 font-bold">Fotos</h3>
+      <div id="dialogo-fotos-contenido"></div>
+    </div>
+    <div class="separado px-5 py-4">
+      <p id="error-edicion" role="alert" class="aviso-error mb-3 wrap-anywhere p-3 text-sm" hidden></p>
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <p class="meta min-w-48 flex-1 text-sm">Las fotos se guardan al instante; los demás campos, con "Guardar cambios".</p>
+        <button type="submit" form="form-editar" id="guardar-edicion" class="btn btn-primario">Guardar cambios</button>
+      </div>
+    </div>
     <!-- Fuera del contenido que se repinta, para que el lector de pantalla no pierda el aviso (RF-19 CA5). -->
     <p data-anuncio-orden class="sr-only" aria-live="polite"></p>
   </dialog>
