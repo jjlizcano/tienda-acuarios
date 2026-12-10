@@ -199,7 +199,7 @@ def test_rf18_galeria_en_el_detalle(client):
     # Navegación cíclica, repintando solo la foto.
     mover = funcion("moverGaleria")
     assert "indiceFoto = (indiceFoto + paso + total) % total" in mover
-    assert '$("galeria-foto").innerHTML = fotoDetalleHTML()' in mover
+    assert "fundirFoto(fotoDetalleHTML())" in mover and "renderDetalle" not in mover
     # Teclado: ArrowLeft/ArrowRight con el detalle abierto, salvo escribiendo o con el carrito abierto.
     assert "{ ArrowLeft: -1, ArrowRight: 1 }[e.key]" in js
     assert "if (!detalleAbierto() || carritoAbierto || escribiendo || fotosDetalle().length < 2) return;" in js
@@ -211,3 +211,32 @@ def test_rf18_galeria_en_el_detalle(client):
     assert abrir.index("if (peticion !== peticionDetalle) return;") < abrir.index("indiceFoto = 0")
     assert "peticionDetalle++" in funcion("ocultarDetalle")
     assert ".galeria-flecha" in app_css and ".galeria-indicador" in app_css
+
+
+# RF-18 CA6 · Transición entre fotos
+
+
+def test_rf18_transicion_espera_la_foto_y_descarta_cambios_viejos(client):
+    js = client.get("/static/js/tienda.js").text.replace("\r\n", "\n")
+
+    def funcion(nombre: str) -> str:
+        inicio = js.index(f"function {nombre}")
+        return js[inicio:js.index("\n}\n", inicio)]
+
+    assert '<div class="foto-capa">${fotoDetalleHTML()}</div>' in funcion("renderDetalle")
+    fundir = funcion("fundirFoto")
+    assert "const cambio = ++cambioFoto;" in fundir
+    # Con clics seguidos conserva la capa que más se ve (sin parpadeo) y quita las demás.
+    assert "[...marco.children].sort((a, b) => opacidad(b) - opacidad(a))" in fundir
+    assert "for (const capa of sobrantes) capa.remove();" in fundir
+    assert 'anterior.classList.remove("foto-saliente")' in fundir
+    # Primero decodifica (o falla), luego descarta si quedó viejo y solo entonces hace el cambio.
+    decodificar = fundir.index('await entrante.querySelector("img")?.decode().catch(() => {});')
+    descartar = fundir.index("if (cambio !== cambioFoto || !entrante.isConnected) return;")
+    mostrar = fundir.index('entrante.classList.remove("foto-entrante")')
+    assert decodificar < descartar < mostrar
+    # La anterior se retira al acabar su transición, o enseguida si no hay (sin esperar a transitionend).
+    # Un cambio superado no la quita: la puede estar usando el siguiente.
+    assert "anterior.getAnimations()" in fundir
+    assert "if (cambio === cambioFoto) anterior.remove();" in fundir
+    assert "transitionend" not in js
