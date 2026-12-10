@@ -199,6 +199,20 @@ def test_rf18_hover_de_tarjeta(client):
     assert "--sombra-tarjeta:" in texto(client, HOJAS[0])
 
 
+# RF-18 CA6 · Transición entre fotos de la galería
+
+
+def test_rf18_estilos_de_la_transicion_de_la_galeria(client):
+    app = texto(client, HOJAS[1])
+
+    capa = regla(app, ".foto-capa")
+    assert "transition: opacity 250ms ease" in capa and "grid-area: 1 / 1" in capa
+    assert "grid-template: minmax(0, 1fr) / minmax(0, 1fr)" in regla(app, "#galeria-foto")
+    assert "object-fit: contain" in regla(app, ".foto-capa > img")
+    assert "opacity: 0" in regla(app, ".foto-entrante, .foto-saliente")
+    assert re.search(r"@media \(prefers-reduced-motion: reduce\) \{\s*\.foto-capa \{ transition: none; \}", app)
+
+
 # RF-19 · Fotos ordenables en /admin
 
 
