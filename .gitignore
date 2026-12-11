@@ -4,3 +4,7 @@ __pycache__/
 acuarios.db
 media/
 .env
+
+# Planificación local: puede describir fallos sin corregir
+docs/PENDIENTES.md
+docs/PLAN-AGENTES.md
