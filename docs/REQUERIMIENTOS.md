@@ -190,6 +190,11 @@ Verificación en navegador: los criterios de interfaz se recorrieron en el naveg
   - CA3: el detalle se desplaza por dentro sin mover el catálogo, que conserva su posición al cerrar. *(en el navegador, en los tres tamaños: con la rueda al final del detalle, `scrollY` del catálogo no cambia, tampoco al cerrar, y el encabezado sigue en 0. El gesto táctil queda por probar en un celular real)*
   - CA4: sin regresiones en galería, carrito, Atrás/Escape y escritorio. Cada apertura del detalle empieza arriba. *(`uv run pytest`: 156 tests; en el navegador, en los tres tamaños: galería con flecha y teclado, "Ver carrito" (el fondo sigue bloqueado hasta cerrar el carrito), Escape, Atrás y reapertura con el panel arriba)*
 
+- [ ] **RF-23 · robots.txt y sitemap.xml para los buscadores** — para que Google encuentre la tienda y sus productos y se pueda enviar el sitemap en Search Console. Sin cambios en la BD.
+  - CA1: `GET /robots.txt` → 200 `text/plain` con `User-agent: *`, `Allow: /`, `Disallow: /admin` y `Sitemap: <base>/sitemap.xml`. No bloquea `/api/`, porque el catálogo se pinta con JS desde la API.
+  - CA2: `GET /sitemap.xml` → 200 `application/xml`, un `urlset` del protocolo sitemaps.org con `<base>/` y `<base>/producto/{id}` de cada producto activo, en orden de id. Los inactivos no aparecen.
+  - CA3: `<base>` es `URL_PUBLICA` si está definida y, si no, la URL de la petición, igual que en las etiquetas Open Graph de RF-13.
+
 ## Descartados
 
 _Ninguno por ahora._
