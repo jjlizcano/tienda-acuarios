@@ -20,6 +20,13 @@ VENDEDOR = {
 }
 
 
+def guardar_vendedor(client, monkeypatch, datos: dict) -> None:
+    """Los datos del vendedor solo se escriben con ADMIN_TOKEN (RF-24 CA9)."""
+    monkeypatch.setattr("app.main.ADMIN_TOKEN", "token-de-prueba")
+    respuesta = client.patch("/api/configuracion", json=datos, headers={"X-Admin-Token": "token-de-prueba"})
+    assert respuesta.status_code == 200
+
+
 def pedido(client, **cambios) -> dict:
     producto = client.get("/api/productos").json()[0]
     cuerpo = {
@@ -41,8 +48,8 @@ def total_pedidos() -> int:
 
 
 @pytest.mark.parametrize("ruta", RUTAS)
-def test_pagina_legal_muestra_los_datos_del_vendedor(client, ruta):
-    assert client.patch("/api/configuracion", json=VENDEDOR).status_code == 200
+def test_pagina_legal_muestra_los_datos_del_vendedor(client, monkeypatch, ruta):
+    guardar_vendedor(client, monkeypatch, VENDEDOR)
 
     respuesta = client.get(ruta)
 
@@ -54,8 +61,8 @@ def test_pagina_legal_muestra_los_datos_del_vendedor(client, ruta):
     assert "pendiente" not in respuesta.text.lower()
 
 
-def test_privacidad_y_terminos_identifican_a_quien_vende(client):
-    assert client.patch("/api/configuracion", json=VENDEDOR).status_code == 200
+def test_privacidad_y_terminos_identifican_a_quien_vende(client, monkeypatch):
+    guardar_vendedor(client, monkeypatch, VENDEDOR)
 
     for ruta in ("/privacidad", "/terminos"):
         assert VENDEDOR["vendedor_nombre"] in client.get(ruta).text

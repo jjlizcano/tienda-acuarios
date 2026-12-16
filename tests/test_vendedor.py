@@ -144,6 +144,30 @@ def test_sin_admin_token_la_ruta_privada_da_403_y_lo_demas_funciona(client):
     assert client.patch("/api/configuracion", json={"horario": "de prueba"}).status_code == 200
 
 
+@pytest.mark.parametrize(
+    "cuerpo",
+    [
+        {"vendedor_tipo": "empresa"},
+        {"vendedor_nombre": "Otro de Ejemplo"},
+        {"vendedor_nit": ""},  # borrar también es escribir
+        {"vendedor_nit": "900000000-4"},  # 403 antes de validar el NIT
+        {"vendedor_nombre": "", "horario": "otro"},
+    ],
+)
+def test_sin_admin_token_no_se_escriben_los_datos_del_vendedor(client, monkeypatch, cuerpo):
+    monkeypatch.setattr("app.main.ADMIN_TOKEN", TOKEN)
+    datos = {"vendedor_tipo": "natural", "vendedor_nombre": NOMBRE, "vendedor_nit": NIT}
+    assert guardar(client, {**datos, "horario": "de prueba"}).status_code == 200
+    monkeypatch.setattr("app.main.ADMIN_TOKEN", "")
+
+    for respuesta in (client.patch("/api/configuracion", json=cuerpo), guardar(client, cuerpo)):
+        assert respuesta.status_code == 403
+        assert "ADMIN_TOKEN" in respuesta.json()["detail"] and "vendedor" in respuesta.json()["detail"]
+    assert client.get("/api/configuracion").json()["horario"] == "de prueba"
+    monkeypatch.setattr("app.main.ADMIN_TOKEN", TOKEN)
+    assert vendedor(client) == datos
+
+
 def test_guardar_otros_datos_conserva_los_del_vendedor(client, con_token):
     datos = {"vendedor_tipo": "empresa", "vendedor_nombre": NOMBRE, "vendedor_nit": NIT}
     guardar(client, datos)
@@ -166,10 +190,13 @@ def urls_de_la_app() -> list[str]:
 
 @pytest.mark.parametrize("token", [TOKEN, ""], ids=["con ADMIN_TOKEN", "sin ADMIN_TOKEN"])
 def test_el_nit_solo_aparece_en_terminos(client, monkeypatch, token):
-    monkeypatch.setattr("app.main.ADMIN_TOKEN", token)
     datos = {"vendedor_nombre": NOMBRE, "vendedor_nit": NIT}
+    monkeypatch.setattr("app.main.ADMIN_TOKEN", TOKEN)  # sembrar al vendedor lo exige (CA9)
     respuestas = {"PATCH": guardar(client, datos)}
     assert respuestas["PATCH"].status_code == 200
+    monkeypatch.setattr("app.main.ADMIN_TOKEN", token)
+    respuestas["PATCH del vendedor"] = guardar(client, datos)
+    assert respuestas["PATCH del vendedor"].status_code == (200 if token else 403)
     respuestas["PATCH de otro dato"] = guardar(client, {"horario": "de prueba"})
     respuestas["PATCH con error"] = guardar(client, {"vendedor_tipo": "otra"})
     respuestas["PATCH con nulo"] = guardar(client, {**datos, "horario": None})  # el 422 repite el cuerpo

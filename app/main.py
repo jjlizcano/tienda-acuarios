@@ -815,6 +815,11 @@ def actualizar_configuracion(datos: ConfiguracionActualizar, db: DB):
     La respuesta es la pública: nunca lleva los datos del vendedor (RF-24 CA9).
     """
     cambios = datos.model_dump(exclude_unset=True)
+    # RF-24 CA9: sin ADMIN_TOKEN el PATCH es abierto, y nadie anónimo escribe quién vende.
+    if not ADMIN_TOKEN and any(clave.startswith("vendedor_") for clave in cambios):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, "Para cambiar los datos del vendedor, define ADMIN_TOKEN en el servidor"
+        )
     validar_nit(db, cambios)  # antes de escribir nada
     for clave, valor in cambios.items():
         ajuste = db.get(Configuracion, clave)
