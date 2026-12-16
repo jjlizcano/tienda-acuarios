@@ -14,7 +14,7 @@ from app.models import Pedido, PedidoItem
 RUTAS = ("/cambios-devoluciones-garantia", "/privacidad", "/terminos")
 VENDEDOR = {
     "vendedor_nombre": "Persona de Ejemplo",
-    "vendedor_identificacion": "CC 0000000000",
+    "vendedor_nit": "900.000.000-5",  # ficticio
     "direccion": "Calle Ejemplo 123, Ciudad Ficticia",
     "correo": "contacto@example.com",
 }
@@ -55,11 +55,12 @@ def test_pagina_legal_muestra_los_datos_del_vendedor(client, ruta):
 
 
 def test_privacidad_y_terminos_identifican_a_quien_vende(client):
-    client.patch("/api/configuracion", json=VENDEDOR)
+    assert client.patch("/api/configuracion", json=VENDEDOR).status_code == 200
 
     for ruta in ("/privacidad", "/terminos"):
-        pagina = client.get(ruta).text
-        assert VENDEDOR["vendedor_nombre"] in pagina and VENDEDOR["vendedor_identificacion"] in pagina
+        assert VENDEDOR["vendedor_nombre"] in client.get(ruta).text
+    assert VENDEDOR["vendedor_nit"] in client.get("/terminos").text
+    assert VENDEDOR["vendedor_nit"] not in client.get("/privacidad").text
 
 
 @pytest.mark.parametrize("ruta", RUTAS)
@@ -70,7 +71,7 @@ def test_pagina_legal_escapa_los_datos_y_omite_los_vacios(client, ruta):
 
     assert "<script>alert(1)</script>" not in pagina
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in pagina
-    for rotulo in ("Nombre:", "Identificación:", "Correo:", "Horario:"):
+    for rotulo in ("Nombre completo:", "Razón social:", "NIT:", "Correo:", "Horario:"):
         assert rotulo not in pagina
 
 
@@ -102,8 +103,9 @@ def test_sitemap_incluye_las_paginas_legales(client, monkeypatch):
 
     sitemap = client.get("/sitemap.xml").text
 
-    for ruta in RUTAS:
+    for ruta in ("/cambios-devoluciones-garantia", "/privacidad"):
         assert f"<loc>https://tienda.example.com{ruta}</loc>" in sitemap
+    assert "/terminos" not in sitemap  # RF-25 CA11
 
 
 # CA4

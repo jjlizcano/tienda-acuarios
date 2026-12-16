@@ -79,10 +79,8 @@ function htmlPie(c) {
       campo("horario", "Horario"),
       enlace(c.maps_url, "Ver en Google Maps"),
     ]],
-    ["Vendedor", [
-      dato("vendedor_nombre"),
-      campo("vendedor_identificacion", "Identificación"),
-      campo("medios_pago", "Medios de pago"),
+    ["Medios de pago", [
+      dato("medios_pago"),
     ]],
   ].map(([titulo, lineas]) => {
     const visibles = lineas.filter(Boolean);

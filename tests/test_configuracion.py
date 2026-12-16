@@ -14,8 +14,7 @@ TOKEN = "token-de-prueba"
 NUMERO = "573000000000"  # ficticio: el mismo que fija conftest.py en WHATSAPP_NUMBER
 # Datos del negocio (RF-24), sin configurar.
 SIN_DATOS = dict.fromkeys(
-    ["direccion", "horario", "instagram_url", "maps_url", "correo", "vendedor_nombre",
-     "vendedor_identificacion", "medios_pago"],
+    ["direccion", "horario", "instagram_url", "maps_url", "correo", "medios_pago"],
     "",
 )
 

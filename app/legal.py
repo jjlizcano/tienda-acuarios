@@ -7,7 +7,7 @@ Los datos del vendedor salen de la configuración (RF-24): aquí no se escribe n
 
 from html import escape
 
-from .schemas import ConfiguracionOut
+from .schemas import ConfiguracionOut, VendedorOut
 from .seo import FAVICON, canonica
 
 # Versión de la política de datos y de su autorización; se guarda en cada pedido (RF-25 CA6).
@@ -22,6 +22,7 @@ URL_SIC = "https://www.sic.gov.co/tema/proteccion-al-consumidor"
 RUTA_CAMBIOS = "/cambios-devoluciones-garantia"
 RUTA_PRIVACIDAD = "/privacidad"
 RUTA_TERMINOS = "/terminos"
+RUTAS_NOINDEX = (RUTA_TERMINOS,)  # la única que muestra el NIT (RF-25 CA11)
 TITULOS = {
     RUTA_CAMBIOS: "Cambios, devoluciones y garantía",
     RUTA_PRIVACIDAD: "Privacidad y tratamiento de datos",
@@ -53,10 +54,11 @@ def _lista(datos: list[tuple[str, str]]) -> str:
     return f"<ul>{lineas}</ul>" if lineas else ""
 
 
-def _vendedor(c: ConfiguracionOut) -> str:
+def _vendedor(c: ConfiguracionOut, v: VendedorOut, con_nit: bool = False) -> str:
+    """El NIT solo se pide desde «Términos y condiciones» (RF-25 CA1)."""
     return _lista([
-        ("Nombre", c.vendedor_nombre),
-        ("Identificación", c.vendedor_identificacion),
+        ("Razón social" if v.vendedor_tipo == "empresa" else "Nombre completo", v.vendedor_nombre),
+        ("NIT", v.vendedor_nit if con_nit else ""),
         ("Dirección", c.direccion),
         ("Correo", c.correo),
         ("Teléfono (WhatsApp)", f"+{c.whatsapp_numero}" if c.whatsapp_numero else ""),
@@ -77,7 +79,7 @@ def _contacto(c: ConfiguracionOut) -> str:
     return f"<ul>{''.join(lineas)}</ul>" if lineas else ""
 
 
-def _cambios(c: ConfiguracionOut) -> str:
+def _cambios(c: ConfiguracionOut, _v: VendedorOut) -> str:
     return f"""
 <p>En cambios, devoluciones y garantía aplicamos lo que exige la ley colombiana (Ley 1480 de 2011, Estatuto del
 Consumidor, y Ley 2439 de 2024). No ofrecemos cambios ni garantías distintos de esos.</p>
@@ -137,15 +139,16 @@ reclamación.</p>
 """
 
 
-def _privacidad(c: ConfiguracionOut) -> str:
+def _privacidad(c: ConfiguracionOut, v: VendedorOut) -> str:
+    duena = "La empresa" if v.vendedor_tipo == "empresa" else "La persona natural"
     return f"""
 <p>Esta política explica cómo se tratan tus datos personales (Ley 1581 de 2012 y Decreto 1377 de 2013, compilado
 en el Decreto 1074 de 2015).</p>
 
 <h2>Responsable del tratamiento</h2>
-<p>La persona natural dueña de la tienda, que también atiende las consultas y los reclamos sobre datos
+<p>{duena} dueña de la tienda, que también atiende las consultas y los reclamos sobre datos
 personales.</p>
-{_vendedor(c)}
+{_vendedor(c, v)}
 
 <h2>Qué datos se tratan y para qué</h2>
 <p>El formulario de pedido pide tu <strong>nombre</strong> y tu <strong>teléfono</strong>. Con ellos se guardan los
@@ -207,13 +210,14 @@ se informarán antes de aplicarlos, y los datos se conservan según los plazos d
 """
 
 
-def _terminos(c: ConfiguracionOut) -> str:
+def _terminos(c: ConfiguracionOut, v: VendedorOut) -> str:
+    quien = "una empresa" if v.vendedor_tipo == "empresa" else "una persona natural"
     local = _lista([("Dirección", c.direccion), ("Horario", c.horario)])
     medios = _lista([("Medios de pago", c.medios_pago)])
     return f"""
 <h2>Quién vende</h2>
-<p>Vende una persona natural.</p>
-{_vendedor(c)}
+<p>Vende {quien}.</p>
+{_vendedor(c, v, con_nit=True)}
 
 <h2>Cómo se hace un pedido</h2>
 <ol>
@@ -245,13 +249,14 @@ def _terminos(c: ConfiguracionOut) -> str:
 _CUERPOS = {RUTA_CAMBIOS: _cambios, RUTA_PRIVACIDAD: _privacidad, RUTA_TERMINOS: _terminos}
 
 
-def pagina_legal(ruta: str, config: ConfiguracionOut, url: str) -> str:
+def pagina_legal(ruta: str, config: ConfiguracionOut, vendedor: VendedorOut, url: str) -> str:
     titulo = TITULOS[ruta]
+    robots = '<meta name="robots" content="noindex">\n' if ruta in RUTAS_NOINDEX else ""
     return f"""<!doctype html>
 <html lang="es">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{titulo} · Acuaviver</title>
-{canonica(url)}
+{robots}{canonica(url)}
 {FAVICON}
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@700;800&display=swap">
 <link rel="stylesheet" href="/static/css/tokens.css">
@@ -260,7 +265,7 @@ def pagina_legal(ruta: str, config: ConfiguracionOut, url: str) -> str:
 <header class="cabecera"><a href="/" class="marca">Acuaviver</a></header>
 <main>
 <h1>{titulo}</h1>
-{_CUERPOS[ruta](config)}
+{_CUERPOS[ruta](config, vendedor)}
 </main>
 {PIE}
 <script src="/static/js/comun.js"></script>

@@ -50,7 +50,6 @@ def test_sitemap_lista_la_tienda_y_los_productos_activos(client, monkeypatch):
         "https://tienda.example.com/",
         "https://tienda.example.com/cambios-devoluciones-garantia",
         "https://tienda.example.com/privacidad",
-        "https://tienda.example.com/terminos",
         *(f"https://tienda.example.com/producto/{i}" for i in sorted(ids)),
     ]
 

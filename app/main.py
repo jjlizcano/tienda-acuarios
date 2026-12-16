@@ -24,6 +24,7 @@ from .legal import (
     PIE,
     RUTA_CAMBIOS,
     RUTA_PRIVACIDAD,
+    RUTAS_NOINDEX,
     RUTA_TERMINOS,
     TITULOS,
     VERSION_PRIVACIDAD,
@@ -31,6 +32,7 @@ from .legal import (
 )
 from .limites import comprobar_token, limitar_pedidos
 from .migraciones import migrar_bd
+from .nit import formatear_nit, normalizar_nit
 from .models import Categoria, Configuracion, Pedido, PedidoItem, Producto, ProductoImagen
 from .pedidos import (
     PENDIENTE,
@@ -55,6 +57,7 @@ from .schemas import (
     ProductoCrear,
     ProductoOut,
     IdBD,
+    VendedorOut,
     cabe_en_bd,
 )
 from .seo import FAVICON, canonica, json_ld
@@ -112,15 +115,19 @@ def requiere_admin(request: Request, x_admin_token: Annotated[str | None, Header
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Token de administración inválido")
 
 
-def requiere_admin_estricto(
-    request: Request, x_admin_token: Annotated[str | None, Header()] = None
-) -> None:
-    """Para datos personales (pedidos, RF-26): sin ADMIN_TOKEN definido no se abre a nadie."""
-    if not ADMIN_TOKEN:
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN, "Para ver los pedidos, define ADMIN_TOKEN en el servidor"
-        )
-    requiere_admin(request, x_admin_token)
+def _solo_con_token(que: str):
+    """Para datos personales: sin ADMIN_TOKEN definido no se abre a nadie."""
+
+    def dependencia(request: Request, x_admin_token: Annotated[str | None, Header()] = None) -> None:
+        if not ADMIN_TOKEN:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, f"Para ver {que}, define ADMIN_TOKEN en el servidor")
+        requiere_admin(request, x_admin_token)
+
+    return dependencia
+
+
+requiere_admin_estricto = _solo_con_token("los pedidos")  # RF-26
+requiere_admin_vendedor = _solo_con_token("los datos del vendedor")  # RF-24 CA9
 
 
 def formato_cop(valor: int) -> str:
@@ -156,18 +163,24 @@ PAGINA_NO_ENCONTRADO = f"""<!doctype html>
 
 @app.get(RUTA_CAMBIOS, include_in_schema=False, response_class=HTMLResponse)
 def pagina_cambios(request: Request, db: DB) -> HTMLResponse:
-    return HTMLResponse(pagina_legal(RUTA_CAMBIOS, leer_configuracion(db), url_absoluta(request, RUTA_CAMBIOS)))
+    return respuesta_legal(RUTA_CAMBIOS, request, db)
 
 
 @app.get(RUTA_PRIVACIDAD, include_in_schema=False, response_class=HTMLResponse)
 def pagina_privacidad(request: Request, db: DB) -> HTMLResponse:
-    url = url_absoluta(request, RUTA_PRIVACIDAD)
-    return HTMLResponse(pagina_legal(RUTA_PRIVACIDAD, leer_configuracion(db), url))
+    return respuesta_legal(RUTA_PRIVACIDAD, request, db)
 
 
 @app.get(RUTA_TERMINOS, include_in_schema=False, response_class=HTMLResponse)
 def pagina_terminos(request: Request, db: DB) -> HTMLResponse:
-    return HTMLResponse(pagina_legal(RUTA_TERMINOS, leer_configuracion(db), url_absoluta(request, RUTA_TERMINOS)))
+    return respuesta_legal(RUTA_TERMINOS, request, db)
+
+
+def respuesta_legal(ruta: str, request: Request, db: Session) -> HTMLResponse:
+    html_pagina = pagina_legal(ruta, leer_configuracion(db), leer_vendedor(db), url_absoluta(request, ruta))
+    # Lleva el NIT (RF-25 CA11): fuera de los buscadores. No va en robots.txt, o no leerían el noindex.
+    cabeceras = {"X-Robots-Tag": "noindex"} if ruta in RUTAS_NOINDEX else None
+    return HTMLResponse(html_pagina, headers=cabeceras)
 
 
 def url_absoluta(request: Request, ruta: str) -> str:
@@ -283,9 +296,10 @@ def robots(request: Request) -> PlainTextResponse:
 
 @app.get("/sitemap.xml", include_in_schema=False)
 def sitemap(request: Request, db: DB) -> Response:
-    """La tienda, las páginas legales y el detalle de cada producto activo, con URL absolutas (RF-23)."""
+    """La tienda, las páginas legales indexables y el detalle de cada producto activo, con URL absolutas (RF-23)."""
     ids = db.scalars(select(Producto.id).where(Producto.activo).order_by(Producto.id)).all()
-    rutas = ["/", *TITULOS, *(f"/producto/{producto_id}" for producto_id in ids)]
+    legales = [ruta for ruta in TITULOS if ruta not in RUTAS_NOINDEX]
+    rutas = ["/", *legales, *(f"/producto/{producto_id}" for producto_id in ids)]
     urls = "".join(f"<url><loc>{escapar_xml(url_absoluta(request, ruta))}</loc></url>" for ruta in rutas)
     xml = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
@@ -723,9 +737,43 @@ def numero_whatsapp(db: Session) -> str:
     return ajuste.valor if ajuste else ""
 
 
+def ajustes_guardados(db: Session) -> dict[str, str]:
+    return {a.clave: a.valor for a in db.scalars(select(Configuracion))}
+
+
 def leer_configuracion(db: Session) -> ConfiguracionOut:
-    guardados = {a.clave: a.valor for a in db.scalars(select(Configuracion))}
+    guardados = ajustes_guardados(db)
     return ConfiguracionOut(**{c: guardados.get(c, "") for c in ConfiguracionOut.model_fields})
+
+
+def leer_vendedor(db: Session) -> VendedorOut:
+    guardados = ajustes_guardados(db)
+    return VendedorOut(
+        vendedor_tipo=guardados.get("vendedor_tipo") or "natural",
+        vendedor_nombre=guardados.get("vendedor_nombre", ""),
+        vendedor_nit=formatear_nit(guardados.get("vendedor_nit", "")),
+    )
+
+
+def validar_nit(db: Session, cambios: dict[str, str]) -> None:
+    """Deja el NIT normalizado en `cambios`, o responde 422 (RF-24 CA8).
+
+    Se valida contra el tipo que quedará guardado; si solo cambia el tipo, contra el NIT ya guardado.
+    """
+    if "vendedor_nit" not in cambios and "vendedor_tipo" not in cambios:
+        return
+    guardados = ajustes_guardados(db)
+    nit = cambios.get("vendedor_nit", guardados.get("vendedor_nit", ""))
+    if not nit:  # vacío: se permite siempre y borra el dato
+        return
+    try:
+        normalizado = normalizar_nit(nit, cambios.get("vendedor_tipo") or guardados.get("vendedor_tipo") or "natural")
+    except ValueError as err:
+        # HTTPException y no un error de Pydantic, que repetiría lo recibido en la respuesta.
+        detalle = str(err) if "vendedor_nit" in cambios else f"Corrige o borra el NIT guardado. {err}"
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detalle) from None
+    if "vendedor_nit" in cambios:
+        cambios["vendedor_nit"] = normalizado
 
 
 @app.get("/api/configuracion", response_model=ConfiguracionOut)
@@ -734,14 +782,28 @@ def obtener_configuracion(db: DB):
     return leer_configuracion(db)
 
 
+@app.get(
+    "/api/configuracion/vendedor",
+    response_model=VendedorOut,
+    dependencies=[Depends(requiere_admin_vendedor)],
+)
+def obtener_vendedor(db: DB):
+    return leer_vendedor(db)
+
+
 @app.patch(
     "/api/configuracion",
     response_model=ConfiguracionOut,
     dependencies=[Depends(requiere_admin)],
 )
 def actualizar_configuracion(datos: ConfiguracionActualizar, db: DB):
-    """Cambia solo lo enviado y se aplica de inmediato, sin reiniciar."""
-    for clave, valor in datos.model_dump(exclude_unset=True).items():
+    """Cambia solo lo enviado y se aplica de inmediato, sin reiniciar.
+
+    La respuesta es la pública: nunca lleva los datos del vendedor (RF-24 CA9).
+    """
+    cambios = datos.model_dump(exclude_unset=True)
+    validar_nit(db, cambios)  # antes de escribir nada
+    for clave, valor in cambios.items():
         ajuste = db.get(Configuracion, clave)
         if ajuste is None:
             db.add(Configuracion(clave=clave, valor=valor))

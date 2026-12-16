@@ -122,7 +122,10 @@ class ProductoActualizar(BaseModel):
 
 
 class ConfiguracionOut(BaseModel):
-    """Ajustes públicos de la tienda; lo no configurado llega vacío."""
+    """Ajustes públicos de la tienda; lo no configurado llega vacío.
+
+    Los datos del vendedor no van aquí: ver VendedorOut.
+    """
 
     whatsapp_numero: str = ""  # solo dígitos
     # Datos del negocio (RF-24): se muestran en el pie de página.
@@ -131,9 +134,15 @@ class ConfiguracionOut(BaseModel):
     instagram_url: str = ""
     maps_url: str = ""
     correo: str = ""
-    vendedor_nombre: str = ""
-    vendedor_identificacion: str = ""
     medios_pago: str = ""
+
+
+class VendedorOut(BaseModel):
+    """Quién vende (RF-24 CA9): solo sale de la API con token; las páginas legales lo leen en el servidor."""
+
+    vendedor_tipo: Literal["natural", "empresa"] = "natural"
+    vendedor_nombre: str = ""  # nombre completo o razón social
+    vendedor_nit: str = ""  # guardado sin puntos; la API y las páginas lo devuelven con puntos y guion
 
 
 # Largo máximo de cada dato del negocio (RF-24 CA3).
@@ -144,7 +153,6 @@ MAXIMOS_NEGOCIO = {
     "maps_url": ("El enlace de Google Maps", 500),
     "correo": ("El correo", 254),
     "vendedor_nombre": ("El nombre del vendedor", 200),
-    "vendedor_identificacion": ("La identificación", 200),
     "medios_pago": ("Los medios de pago", 200),
 }
 
@@ -171,8 +179,9 @@ class ConfiguracionActualizar(BaseModel):
     instagram_url: str | None = None
     maps_url: str | None = None
     correo: str | None = None
+    vendedor_tipo: str | None = None
     vendedor_nombre: str | None = None
-    vendedor_identificacion: str | None = None
+    vendedor_nit: str | None = None  # se valida en el endpoint: depende del tipo, enviado o guardado
     medios_pago: str | None = None
 
     @model_validator(mode="after")
@@ -181,6 +190,13 @@ class ConfiguracionActualizar(BaseModel):
         if not self.model_fields_set or any(getattr(self, c) is None for c in self.model_fields_set):
             raise ValueError("Envía al menos un dato, sin valores nulos")
         return self
+
+    @field_validator("vendedor_tipo")
+    @classmethod
+    def _tipo_de_vendedor(cls, v: str | None) -> str | None:
+        if v is not None and v not in ("natural", "empresa"):
+            raise ValueError("El tipo de vendedor debe ser persona natural o empresa")
+        return v
 
     @field_validator("whatsapp_numero")
     @classmethod
