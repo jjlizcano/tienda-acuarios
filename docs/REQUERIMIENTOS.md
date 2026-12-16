@@ -31,10 +31,10 @@ Verificación en navegador: los criterios de interfaz se recorrieron en el naveg
 
 - [x] **RF-5 · Protección opcional de los endpoints de admin**
   - CA1: con `ADMIN_TOKEN` definido, `POST`/`PATCH /api/productos` sin cabecera `X-Admin-Token` o con un token incorrecto → 401; con el token correcto funcionan. *(`test_admin_exige_token_si_esta_configurado`)*
-  - CA2: sin `ADMIN_TOKEN`, los endpoints de admin quedan abiertos. *(cubierto por todos los tests de RF-3 y RF-4)*
+  - CA2: sin `ADMIN_TOKEN`, los endpoints de admin quedan abiertos, salvo los de pedidos, que responden 403 *(modificado por RF-26 CA2)*. *(cubierto por todos los tests de RF-3 y RF-4)*
 
 - [x] **RF-6 · Crear pedido**
-  - CA1: `POST /api/pedidos` válido → 201 con id, líneas y total, y descuenta el stock. *(`test_crear_pedido_valido_descuenta_stock`)*
+  - CA1: `POST /api/pedidos` válido → 201 con id, líneas y total, y descuenta el stock; el pedido queda `pendiente` y el stock se devuelve si caduca o se cancela *(modificado por RF-26 CA3 y CA4)*. *(`test_crear_pedido_valido_descuenta_stock`)*
   - CA2: los precios salen de la BD; un precio enviado por el cliente se ignora. *(`test_pedido_ignora_precio_enviado_por_el_cliente`)*
   - CA3: líneas repetidas del mismo producto se fusionan en una. *(`test_pedido_fusiona_lineas_repetidas`)*
   - CA4: si alguna línea no tiene stock suficiente → 400 "Stock insuficiente" y no se descuenta nada (todo o nada). *(`test_rechaza_pedido_sin_stock_suficiente`)*

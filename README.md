@@ -134,7 +134,7 @@ Se ejecuta con Docker Compose y dos servicios (sus archivos de configuración no
 |---|---|---|
 | [`/`](https://acuaviver.kiskasoft.com/) | Catálogo y carrito | Público |
 | `/producto/{id}` | Detalle de un producto | Público |
-| [`/admin`](https://acuaviver.kiskasoft.com/admin) | Panel de administración | La página carga sin token; guardar cambios y ver los productos inactivos exige `ADMIN_TOKEN` |
+| [`/admin`](https://acuaviver.kiskasoft.com/admin) | Panel de administración | La página carga sin token; guardar cambios, ver los productos inactivos y ver los pedidos exige `ADMIN_TOKEN` |
 | [`/docs`](https://acuaviver.kiskasoft.com/docs) | Documentación interactiva de la API | Público |
 
 ## Pruebas
