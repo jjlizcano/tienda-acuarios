@@ -241,6 +241,14 @@ Verificación en navegador: los criterios de interfaz se recorrieron en el naveg
 
 ## Pendientes
 
+- [ ] **RF-28 · Favicon y datos para buscadores** — icono propio, URL canónicas, Open Graph en la portada y datos estructurados del producto. Sin cambios en la BD ni datos inventados. *(tests en `tests/test_seo.py`)*
+  - CA1: `GET /static/favicon.svg` → 200 `image/svg+xml` con un SVG propio y cuadrado, sin texto, scripts ni recursos externos. La tienda (`/`), `/producto/{id}`, `/admin`, las páginas legales y la de producto no disponible lo enlazan con `<link rel="icon">`.
+  - CA2: `/`, `/producto/{id}` y las tres páginas legales llevan exactamente un `<link rel="canonical">` con la URL absoluta de la página, sin parámetros de consulta y con la `<base>` de RF-23 CA3. `/admin` y la página de producto no disponible no lo llevan.
+  - CA3: `/` lleva en el `<head>`, generadas en el servidor, `og:type` (`website`), `og:site_name`, `og:title`, `og:description` (la descripción de la tienda), `og:url` (igual a la canónica) y `twitter:card` (`summary`). No anuncia `og:image`. `/producto/{id}` conserva sus etiquetas (RF-13 CA2) sin repetidas.
+  - CA4: `/producto/{id}` de un producto activo lleva un solo bloque `application/ld+json` de tipo `Product` con `name`, `description`, `category`, `url` (la canónica), `image` (URL absoluta; solo con foto propia) y una `Offer` con `price` (entero), `priceCurrency` `COP` y `availability` (`InStock` si hay stock; si no, `OutOfStock`). No lleva reseñas, valoraciones, marca ni otros datos que la tienda no guarda. La portada y la página de producto no disponible no lo llevan.
+  - CA5: un nombre, descripción o categoría con `</script>`, `<!--` o `&` no puede cerrar el `<script>` ni crear etiquetas, y al leer el JSON se recupera el texto original.
+  - CA6: antes de mostrar `/producto/{id}` se caducan los pedidos vencidos, para que `availability` no dé por agotado un stock ya devuelto *(modifica RF-26 CA4)*.
+
 - [ ] **RF-21 · Detalle de producto usable en pantallas bajas** — en el celular la X quedaba fuera de la pantalla y el gesto podía mover el catálogo.
   - CA1: por debajo de 640 px de ancho, el detalle ocupa todo el alto visible (`100dvh`, con respaldo `100vh`), sin franja ni esquinas redondeadas; desde 640 px sigue como ventana flotante sin superar el espacio disponible del velo. *(`test_rf21_detalle_en_pantallas_bajas`; en el navegador de Orca: a 390×600 y 498×835 el panel mide lo mismo que la ventana, con radio 0; a 844×390 va de 24 a 366 px y a 1280×800 queda centrado, con radio de 14 px. **No verificado en un celular real** (Safari iOS y Chrome Android): la emulación no distingue `vh` de `dvh`)*
   - CA2: al desplazar el detalle, la X sigue visible arriba y cierra. *(`test_rf21_detalle_en_pantallas_bajas`; en el navegador, en los tres tamaños: al final del scroll la X (44×44 px) no cambia de sitio y un clic cierra)*
