@@ -46,6 +46,7 @@ cp .env.example .env
 | `DATABASE_URL` | URL de la base de datos. | `sqlite:///<repo>/acuarios.db` |
 | `MEDIA_DIR` | Carpeta de las fotos subidas desde `/admin` (servidas en `/media`). Una ruta relativa se toma desde la raíz del repo. | `<repo>/media` |
 | `URL_PUBLICA` | Base absoluta de la tienda (p. ej. `https://tienda.example.com`) para la vista previa al compartir `/producto/<id>`. | La URL de la petición (detrás de un proxy, arranca uvicorn con `--proxy-headers`). |
+| `FORWARDED_ALLOW_IPS` | La lee uvicorn: IP o redes CIDR de los proxies de los que se acepta `X-Forwarded-For`, para limitar los abusos por la IP real de cada visitante. Detrás de un proxy en otro contenedor, la red de Docker (p. ej. `172.18.0.0/16`). | `127.0.0.1,::1`. Con un proxy sin declarar, los límites por IP quedan desactivados. |
 
 La app no carga `.env` por sí sola; pásalo a uvicorn con `--env-file .env`.
 
@@ -127,6 +128,19 @@ Se ejecuta con Docker Compose y dos servicios (sus archivos de configuración no
 
 - La base de datos SQLite y las fotos subidas se guardan fuera del contenedor, en un volumen (ver [Fotos de productos en Docker](#fotos-de-productos-en-docker)), así que se conservan al reconstruirlo.
 - Al arrancar, la app aplica las migraciones pendientes (`alembic upgrade head`). Antes de actualizar, haz una copia de la BD como indica el [procedimiento en producción](#procedimiento-en-producción).
+
+### IP real de los visitantes
+
+La app limita los pedidos (20 cada 10 minutos) y los intentos fallidos del token (10 cada 15 minutos) por IP. Detrás de `caddy`, el servicio `web` necesita saber de qué red aceptar `X-Forwarded-For`:
+
+```yaml
+services:
+  web:
+    environment:
+      FORWARDED_ALLOW_IPS: 172.18.0.0/16 # la red de Compose de tu servidor
+```
+
+La red se consulta con `docker network inspect <red> --format '{{range .IPAM.Config}}{{.Subnet}}{{end}}'` (los nombres salen en `docker network ls`). Sin la variable, la tienda funciona igual pero sin límites, y el registro muestra el aviso «Límites por IP desactivados».
 
 ### Rutas principales
 
