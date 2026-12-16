@@ -74,7 +74,7 @@ def test_admin_organizado_en_pestanas(client):
     admin = texto(client, "/admin")
 
     paneles = re.findall(r'data-pestana="([^"]+)"', admin)
-    assert paneles == ["panel-inventario", "panel-nuevo", "panel-categorias", "panel-configuracion"]
+    assert paneles == ["panel-inventario", "panel-pedidos", "panel-nuevo", "panel-categorias", "panel-configuracion"]
     for panel in paneles:
         assert f'id="{panel}" role="tabpanel"' in admin
     assert "function activarPestana" in texto(client, "/static/js/admin.js")

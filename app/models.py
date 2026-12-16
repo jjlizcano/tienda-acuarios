@@ -71,6 +71,12 @@ class ProductoImagen(Base):
 
 class Pedido(Base):
     __tablename__ = "pedidos"
+    __table_args__ = (
+        CheckConstraint(
+            "estado IN ('pendiente', 'confirmado', 'entregado', 'cancelado', 'caducado', 'anterior')",
+            name="ck_pedidos_estado",
+        ),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     cliente: Mapped[str] = mapped_column(String(100))
@@ -82,6 +88,8 @@ class Pedido(Base):
     # Autorización de datos (RF-25). NULL en los pedidos anteriores: no se registró ninguna.
     autorizacion_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     autorizacion_version: Mapped[str | None] = mapped_column(String(20))
+    # RF-26, ver app/pedidos.py. `anterior` son los pedidos previos a la migración 0009.
+    estado: Mapped[str] = mapped_column(String(12), default="pendiente")
 
     items: Mapped[list["PedidoItem"]] = relationship(
         back_populates="pedido", cascade="all, delete-orphan"

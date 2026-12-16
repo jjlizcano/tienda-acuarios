@@ -11,7 +11,10 @@ const estado = {
 $("token").value = sessionStorage.getItem(CLAVE_TOKEN) || "";
 $("token").addEventListener("input", (e) => sessionStorage.setItem(CLAVE_TOKEN, e.target.value));
 // El inventario completo (con inactivos) exige el token: se recarga al terminar de escribirlo.
-$("token").addEventListener("change", () => cargarTodo().catch((err) => mostrarToast(err.message, "error")));
+$("token").addEventListener("change", () => {
+  cargarTodo().catch((err) => mostrarToast(err.message, "error"));
+  if (!$("panel-pedidos").hidden) cargarPedidos();
+});
 
 function adminApi(url, opciones = {}) {
   const token = $("token").value.trim();
@@ -41,6 +44,7 @@ function activarPestana(activa) {
     pestana.tabIndex = esActiva ? 0 : -1;
     $(pestana.dataset.pestana).hidden = !esActiva;
   }
+  if (activa.id === "pestana-pedidos") cargarPedidos();
 }
 
 for (const [indice, pestana] of pestanas.entries()) {
@@ -327,6 +331,147 @@ async function guardarProducto(fila, boton) {
     boton.disabled = false;
   }
 }
+
+// ---------- Pedidos (RF-26) ----------
+
+const ESTADOS_PEDIDO = {
+  pendiente: "Pendiente",
+  confirmado: "Confirmado",
+  entregado: "Entregado",
+  cancelado: "Cancelado",
+  caducado: "Caducado",
+  anterior: "Anterior",
+};
+
+// Botones de cada estado: los mismos cambios que admite la API (app/pedidos.py).
+const ACCIONES_PEDIDO = {
+  pendiente: [["cancelado", "Cancelar pedido", "btn-peligro"], ["confirmado", "Confirmar", "btn-primario"]],
+  confirmado: [["cancelado", "Cancelar pedido", "btn-peligro"], ["entregado", "Marcar entregado", "btn-primario"]],
+  caducado: [["confirmado", "Confirmar y volver a reservar", "btn-primario"]],
+};
+
+const NOTAS_PEDIDO = {
+  caducado: "Pasaron 12 horas sin confirmarlo y su stock volvió al inventario.",
+  anterior: "Es anterior al control de estados: no caduca, no cambia de estado ni mueve el stock.",
+};
+
+let idPedidoAbierto = null;
+let cambiandoPedido = false; // con el PATCH en curso, no se envía otro
+
+const fechaHora = (iso) => new Date(iso).toLocaleString("es-CO", { dateStyle: "medium", timeStyle: "short" });
+
+/** Cancelar o caducar cambia el stock: se ponen al día las filas sin borrar lo escrito en ellas. */
+async function refrescarStock() {
+  estado.productos = await adminApi("/api/productos?incluir_inactivos=true");
+  for (const p of estado.productos) actualizarFila(p, []);
+}
+
+async function cargarPedidos() {
+  try {
+    const pedidos = await adminApi("/api/pedidos");
+    $("lista-pedidos").innerHTML = pedidos.map((p) => `
+      <li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-3">
+        <div class="w-full min-w-0 sm:w-auto sm:flex-1">
+          <p class="wrap-anywhere font-semibold"><span class="num">#${p.id}</span> · ${escaparHTML(p.cliente)}</p>
+          <p class="meta num text-xs">${fechaHora(p.creado_en)}${p.caduca_en ? ` · caduca ${fechaHora(p.caduca_en)}` : ""}</p>
+        </div>
+        <span class="num text-sm font-semibold">${cop(p.total)}</span>
+        <span class="etiqueta">${ESTADOS_PEDIDO[p.estado]}</span>
+        <button type="button" data-ver-pedido="${p.id}" class="${BOTON_TABLA} btn-secundario"
+          aria-label="Ver el pedido ${p.id}">Ver</button>
+      </li>`).join("");
+    $("aviso-pedidos").textContent = pedidos.length ? "" : "Todavía no hay pedidos.";
+    await refrescarStock();
+  } catch (err) {
+    $("lista-pedidos").innerHTML = "";
+    $("aviso-pedidos").textContent = err.message;
+  }
+}
+
+function mostrarErrorPedido(mensaje = "") {
+  $("error-pedido-admin").textContent = mensaje;
+  $("error-pedido-admin").hidden = !mensaje;
+}
+
+function renderPedido(p) {
+  $("dialogo-pedido-titulo").textContent = `Pedido #${p.id} · ${ESTADOS_PEDIDO[p.estado]}`;
+  const dato = (rotulo, valor) => `<p><span class="meta">${rotulo}:</span> ${valor}</p>`;
+  $("detalle-pedido").innerHTML = `
+    <div class="space-y-1 wrap-anywhere text-sm">
+      ${dato("Cliente", escaparHTML(p.cliente))}
+      ${dato("Teléfono", escaparHTML(p.telefono))}
+      ${dato("Creado", fechaHora(p.creado_en))}
+      ${p.caduca_en ? dato("Caduca", fechaHora(p.caduca_en)) : ""}
+      ${dato("Autorización de datos", p.autorizacion_en
+        ? `${fechaHora(p.autorizacion_en)} (versión ${escaparHTML(p.autorizacion_version)})`
+        : "no registrada")}
+    </div>
+    ${NOTAS_PEDIDO[p.estado] ? `<p class="meta mt-3 text-sm">${NOTAS_PEDIDO[p.estado]}</p>` : ""}
+    <ul class="lista separado mt-4 text-sm">
+      ${p.items.map((i) => `
+      <li class="flex justify-between gap-3 py-2">
+        <span class="min-w-0 wrap-anywhere">${i.cantidad} × ${escaparHTML(i.nombre)}</span>
+        <span class="num">${cop(i.subtotal)}</span>
+      </li>`).join("")}
+    </ul>
+    <p class="separado num flex justify-between pt-3 font-bold"><span>Total</span><span>${cop(p.total)}</span></p>`;
+  $("acciones-pedido").innerHTML = (ACCIONES_PEDIDO[p.estado] ?? []).map(([nuevo, texto, clase]) =>
+    `<button type="button" data-estado="${nuevo}" class="btn ${clase}">${texto}</button>`).join("");
+}
+
+/** Pide el pedido al servidor y lo pinta; una respuesta de otro pedido ya cerrado se descarta. */
+async function recargarPedido(id) {
+  const p = await adminApi(`/api/pedidos/${id}`);
+  if (id === idPedidoAbierto) renderPedido(p);
+}
+
+async function abrirPedido(id) {
+  idPedidoAbierto = id;
+  mostrarErrorPedido();
+  $("dialogo-pedido-titulo").textContent = `Pedido #${id}`;
+  $("detalle-pedido").innerHTML = "";
+  $("acciones-pedido").innerHTML = "";
+  $("dialogo-pedido").showModal();
+  try {
+    await recargarPedido(id);
+  } catch (err) {
+    if (id === idPedidoAbierto) mostrarErrorPedido(err.message);
+  }
+}
+
+async function cambiarPedido(nuevo) {
+  const id = idPedidoAbierto;
+  if (cambiandoPedido) return;
+  if (nuevo === "cancelado" && !confirm(`¿Cancelar el pedido #${id}? Su stock vuelve al inventario y no se puede deshacer.`)) return;
+  cambiandoPedido = true;
+  mostrarErrorPedido();
+  try {
+    const p = await adminApi(`/api/pedidos/${id}`, { method: "PATCH", body: JSON.stringify({ estado: nuevo }) });
+    if (id === idPedidoAbierto) renderPedido(p);
+  } catch (err) {
+    if (id === idPedidoAbierto) mostrarErrorPedido(err.message);
+    // 409: el pedido ya no está como se veía (p. ej. caducó); se repinta con lo actual.
+    if (err.status === 409) await recargarPedido(id).catch(() => {});
+  } finally {
+    cambiandoPedido = false;
+  }
+  await cargarPedidos();
+}
+
+$("lista-pedidos").addEventListener("click", (e) => {
+  const boton = e.target.closest("[data-ver-pedido]");
+  if (boton) abrirPedido(Number(boton.dataset.verPedido));
+});
+
+$("dialogo-pedido").addEventListener("click", (e) => {
+  if (e.target.closest("[data-cerrar-pedido]")) return $("dialogo-pedido").close();
+  const accion = e.target.closest("[data-estado]");
+  if (accion) cambiarPedido(accion.dataset.estado);
+});
+
+$("dialogo-pedido").addEventListener("close", () => {
+  idPedidoAbierto = null;
+});
 
 // ---------- Fotos (RF-12, galería de RF-18 y orden de RF-19) ----------
 

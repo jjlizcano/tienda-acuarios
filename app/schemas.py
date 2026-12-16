@@ -1,5 +1,6 @@
 import re
-from datetime import datetime
+from datetime import UTC, datetime
+from typing import Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
@@ -214,3 +215,33 @@ class PedidoOut(BaseModel):
     total: int
     creado_en: datetime
     whatsapp_url: str
+
+
+class CambioEstadoIn(BaseModel):
+    """`pendiente`, `caducado` y `anterior` no se pueden pedir desde /admin (RF-26 CA3)."""
+
+    estado: Literal["confirmado", "entregado", "cancelado"]
+
+
+class PedidoResumenOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    cliente: str
+    telefono: str
+    total: int
+    estado: str
+    creado_en: datetime
+    caduca_en: datetime | None = None  # solo en los pendientes
+
+    @field_validator("creado_en", "caduca_en", "autorizacion_en", mode="after", check_fields=False)
+    @classmethod
+    def _en_utc(cls, v: datetime | None) -> datetime | None:
+        """SQLite no guarda la zona: sin marcarla, el navegador la tomaría como hora local."""
+        return v.replace(tzinfo=UTC) if v is not None and v.tzinfo is None else v
+
+
+class PedidoDetalleOut(PedidoResumenOut):
+    items: list[PedidoItemOut]
+    autorizacion_en: datetime | None
+    autorizacion_version: str | None
