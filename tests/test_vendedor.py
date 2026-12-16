@@ -51,6 +51,7 @@ def contiene_nit(texto: str) -> bool:
         ("natural", "100000-1", "100.000-1"),  # 6 dígitos, el mínimo
         ("natural", "1000000000-1", "1.000.000.000-1"),  # 10, el máximo
         ("empresa", "900000000 - 5", "900.000.000-5"),
+        ("natural", "012345-8", "012.345-8"),  # no se pierde el cero inicial
     ],
 )
 def test_nit_valido_se_normaliza_y_se_muestra_con_puntos_y_guion(client, con_token, tipo, enviado, mostrado):
@@ -171,6 +172,9 @@ def test_el_nit_solo_aparece_en_terminos(client, monkeypatch, token):
     assert respuestas["PATCH"].status_code == 200
     respuestas["PATCH de otro dato"] = guardar(client, {"horario": "de prueba"})
     respuestas["PATCH con error"] = guardar(client, {"vendedor_tipo": "otra"})
+    respuestas["PATCH con nulo"] = guardar(client, {**datos, "horario": None})  # el 422 repite el cuerpo
+    respuestas["PATCH con nombre largo"] = guardar(client, {"vendedor_nombre": NOMBRE * 20})
+    assert [respuestas[n].status_code for n in ("PATCH con nulo", "PATCH con nombre largo")] == [422, 422]
     respuestas["PATCH sin token"] = client.patch("/api/configuracion", json={"horario": "de prueba"})
     respuestas["pedido"] = client.post("/api/pedidos", json={
         "cliente": "Cliente de Prueba", "telefono": "3000000000", "autoriza_datos": True,
@@ -215,6 +219,7 @@ def test_solo_terminos_se_oculta_a_los_buscadores(client):
         respuesta = client.get(ruta)
         assert "x-robots-tag" not in respuesta.headers and "noindex" not in respuesta.text
     assert "/terminos" not in client.get("/robots.txt").text
+    assert "/terminos" not in client.get("/sitemap.xml").text
     assert 'href="/terminos"' in client.get("/").text
 
 

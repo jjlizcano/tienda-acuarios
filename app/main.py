@@ -97,10 +97,23 @@ def _sin_no_finitos(valor):
     return valor
 
 
+DATOS_QUE_NO_SE_REPITEN = ("vendedor_nombre", "vendedor_nit")
+
+
+def _sin_datos_del_vendedor(error: dict) -> dict:
+    """El 422 repite lo recibido, y ninguna respuesta lleva el NIT ni el nombre (RF-24 CA9)."""
+    if set(error.get("loc", ())) & set(DATOS_QUE_NO_SE_REPITEN):
+        return {clave: valor for clave, valor in error.items() if clave != "input"}
+    if isinstance(recibido := error.get("input"), dict):
+        limpio = {c: v for c, v in recibido.items() if c not in DATOS_QUE_NO_SE_REPITEN}
+        return {**error, "input": limpio}
+    return error
+
+
 @app.exception_handler(RequestValidationError)
 async def error_de_validacion(request: Request, exc: RequestValidationError):
     return await request_validation_exception_handler(
-        request, RequestValidationError(_sin_no_finitos(exc.errors()))
+        request, RequestValidationError(_sin_no_finitos([_sin_datos_del_vendedor(e) for e in exc.errors()]))
     )
 
 

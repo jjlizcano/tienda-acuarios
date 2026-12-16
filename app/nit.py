@@ -47,4 +47,5 @@ def formatear_nit(nit: str) -> str:
     numero, guion, digito = nit.partition("-")
     if not numero.isdigit():
         return nit
-    return f"{int(numero):,}".replace(",", ".") + guion + digito
+    # Sobre el texto y no con int(), que perdería un cero inicial.
+    return re.sub(r"(?<=[0-9])(?=(?:[0-9]{3})+$)", ".", numero) + guion + digito
