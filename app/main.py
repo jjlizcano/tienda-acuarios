@@ -4,9 +4,10 @@ import secrets
 from contextlib import asynccontextmanager
 from typing import Annotated
 from urllib.parse import quote
+from xml.sax.saxutils import escape as escapar_xml
 
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, Request, UploadFile, status
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
@@ -133,6 +134,35 @@ def pagina_producto(producto_id: int, request: Request, db: DB) -> HTMLResponse:
         count=1,
     )
     return HTMLResponse(re.sub(r"<title>[^<]*</title>", lambda _: meta, plantilla, count=1))
+
+
+@app.get("/robots.txt", include_in_schema=False, response_class=PlainTextResponse)
+def robots(request: Request) -> PlainTextResponse:
+    """Indica a los buscadores qué rastrear y dónde está el sitemap (RF-23).
+
+    `/api/` no se bloquea: el catálogo se pinta con JS desde la API, y Google la necesita para verlo.
+    """
+    lineas = [
+        "User-agent: *",
+        "Allow: /",
+        "Disallow: /admin",
+        "",
+        f"Sitemap: {url_absoluta(request, '/sitemap.xml')}",
+    ]
+    return PlainTextResponse("\n".join(lineas) + "\n")
+
+
+@app.get("/sitemap.xml", include_in_schema=False)
+def sitemap(request: Request, db: DB) -> Response:
+    """La tienda y el detalle de cada producto activo, con URL absolutas (RF-23)."""
+    ids = db.scalars(select(Producto.id).where(Producto.activo).order_by(Producto.id)).all()
+    rutas = ["/", *(f"/producto/{producto_id}" for producto_id in ids)]
+    urls = "".join(f"<url><loc>{escapar_xml(url_absoluta(request, ruta))}</loc></url>" for ruta in rutas)
+    xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        f'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>\n'
+    )
+    return Response(xml, media_type="application/xml")
 
 
 # ---------- Catálogo ----------
