@@ -8,6 +8,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    StringConstraints,
     ValidationInfo,
     field_validator,
     model_validator,
@@ -38,8 +39,14 @@ def con_minimo(campo: str, minimo: int):
     return AfterValidator(validar)
 
 
-NombreProducto = Annotated[str, con_minimo("El nombre del producto", 2)]
-Descripcion = Annotated[str, con_minimo("La descripción del producto", 1)]
+# En el producto el máximo va en el tipo, antes del validador: en un campo opcional, `Field(max_length=…)`
+# se aplicaría después y el error pasaría de `string_too_long` a `too_long`.
+NombreProducto = Annotated[
+    str, StringConstraints(max_length=120), con_minimo("El nombre del producto", 2)
+]
+Descripcion = Annotated[
+    str, StringConstraints(max_length=300), con_minimo("La descripción del producto", 1)
+]
 NombreCategoria = Annotated[str, con_minimo("El nombre de la categoría", 2)]
 NombreCliente = Annotated[str, con_minimo("El nombre del cliente", 2)]
 
@@ -94,9 +101,9 @@ class ProductoOut(BaseModel):
 class ProductoCrear(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
-    nombre: NombreProducto = Field(max_length=120)
+    nombre: NombreProducto
     categoria_id: IdBD
-    descripcion: Descripcion = Field(max_length=300)
+    descripcion: Descripcion
     precio: int = Field(gt=0, le=1_000_000_000)
     stock: int = Field(ge=0, le=100_000)
     imagen_url: str | None = Field(default=None, max_length=500)
@@ -105,9 +112,9 @@ class ProductoCrear(BaseModel):
 class ProductoActualizar(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
-    nombre: NombreProducto | None = Field(default=None, max_length=120)
+    nombre: NombreProducto | None = None
     categoria_id: IdBD | None = None
-    descripcion: Descripcion | None = Field(default=None, max_length=300)
+    descripcion: Descripcion | None = None
     precio: int | None = Field(default=None, gt=0, le=1_000_000_000)
     stock: int | None = Field(default=None, ge=0, le=100_000)
     imagen_url: str | None = Field(default=None, max_length=500)

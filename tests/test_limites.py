@@ -272,3 +272,22 @@ def test_nombre_del_cliente_en_blanco(client):
 
 def test_la_documentacion_de_la_api_sigue_generandose(client):
     assert client.get("/openapi.json").status_code == 200
+
+
+@pytest.mark.parametrize("campo, maximo", [("nombre", 120), ("descripcion", 300)])
+def test_texto_demasiado_largo_de_un_producto(client, campo, maximo):
+    nuevo = {"nombre": "Nuevo", "categoria_id": 1, "descripcion": "x", "precio": 1, "stock": 1}
+    largo = "a" * (maximo + 1)
+    antes = client.get("/api/productos/1").json()
+    for r in (
+        client.post("/api/productos", json={**nuevo, campo: largo}),
+        client.patch("/api/productos/1", json={campo: largo}),
+    ):
+        assert r.status_code == 422
+        error = r.json()["detail"][0]
+        assert error["type"] == "string_too_long"
+        assert error["msg"] == f"String should have at most {maximo} characters"
+    assert client.get("/api/productos/1").json() == antes
+    # Los espacios de los extremos se recortan antes de medir.
+    justo = f"  {'a' * maximo}  "
+    assert client.patch("/api/productos/1", json={campo: justo}).status_code == 200
