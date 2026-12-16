@@ -4,7 +4,7 @@ Estado: `[x]` implementado y verificado · `[ ]` pendiente o en curso · `~~tach
 
 Reglas (ver `AGENTS.md`, sección "Requerimientos"): todo requerimiento nuevo se registra aquí como `[ ]` con criterios de aceptación (CA) verificables **antes** de escribir código; se marca `[x]` solo cuando todos sus criterios tienen test o verificación y la suite está en verde, en el mismo PR. Los IDs no se reutilizan.
 
-Tests: `tests/test_api.py`, `tests/test_inventario.py` (fija el comportamiento existente al hacer el inventario), `tests/test_eliminar_producto.py` (RF-10 y RF-20), `tests/test_categorias.py`, `tests/test_fotos.py`, `tests/test_detalle.py`, `tests/test_configuracion.py`, `tests/test_diseno.py`, `tests/test_migraciones.py` y `tests/test_seo.py`.
+Tests: `tests/test_api.py`, `tests/test_inventario.py` (fija el comportamiento existente al hacer el inventario), `tests/test_eliminar_producto.py` (RF-10 y RF-20), `tests/test_categorias.py`, `tests/test_fotos.py`, `tests/test_detalle.py`, `tests/test_configuracion.py`, `tests/test_diseno.py`, `tests/test_migraciones.py`, `tests/test_seo.py` y `tests/test_negocio.py`.
 
 Verificación en navegador: los criterios de interfaz se recorrieron en el navegador de Orca con la app en una BD temporal y `ADMIN_TOKEN` definido. El detalle está en el PR de RF-11 (`feat/categorias`), que cubre RF-9, RF-10 CA7 (antes de quitar su confirmación) y RF-11 CA10, en el de RF-12/RF-13 (`feat/fotos-y-detalle`), en el de RF-14 (`feat/config-whatsapp`), en el de RF-15 (`feat/rediseno-ui`) en el de RF-16 (`ui-redesign`), en el de RF-17 (`feat/fotos-avif`), en el de RF-18 (`more-photos`) y en el de RF-19 (`drag-drop-photos`).
 
@@ -103,8 +103,8 @@ Verificación en navegador: los criterios de interfaz se recorrieron en el naveg
   - CA6: el botón "Compartir" usa `navigator.share` si el navegador lo tiene (celular) y, si no, copia la URL al portapapeles y muestra un toast. Además hay un enlace ~~"Enviar por WhatsApp" (`wa.me/?text=<url>`)~~ "Preguntar por WhatsApp" que abre el chat de la tienda: `https://wa.me/<numero>?text=<nombre, precio y url>` *(modificado por RF-14 CA7)*. *(`test_interfaz_de_detalle_en_la_tienda`; en el navegador, sin `navigator.share`: toast "Enlace del producto copiado", y el enlace era `wa.me/?text=` con el nombre, el precio y la URL; desde RF-14, ver su CA7)*
   - CA7: el texto que viene de la BD se escapa, tanto en las etiquetas OG del servidor como en el `innerHTML` del cliente. *(`test_texto_de_la_bd_se_escapa_en_la_pagina_y_en_el_cliente`)*
 
-- [x] **RF-14 · Número de WhatsApp de la tienda configurable desde /admin** — tabla clave-valor `configuracion` (clave `whatsapp_numero`) *(tests en `tests/test_configuracion.py`)*
-  - CA1: `GET /api/configuracion` (público) → 200 con `{"whatsapp_numero": "<dígitos>"}`. *(`test_configuracion_publica_parte_de_whatsapp_number`)*
+- [ ] **RF-14 · Número de WhatsApp de la tienda configurable desde /admin** — tabla clave-valor `configuracion` (clave `whatsapp_numero`) *(tests en `tests/test_configuracion.py`)*
+  - CA1: `GET /api/configuracion` (público) → 200 con ~~`{"whatsapp_numero": "<dígitos>"}`~~ `whatsapp_numero` (dígitos) y, desde RF-24, los datos del negocio *(modificado por RF-24 CA1)* *(pendiente)*. *(`test_configuracion_publica_parte_de_whatsapp_number`)*
   - CA2: si la clave no existe, el arranque la crea con `WHATSAPP_NUMBER` (solo dígitos); si la variable no está definida, el valor queda vacío. *(`test_configuracion_publica_parte_de_whatsapp_number`, `test_sin_whatsapp_number_el_numero_queda_vacio`)*
   - CA3: un nuevo arranque no pisa el valor guardado, aunque `WHATSAPP_NUMBER` haya cambiado. *(`test_reiniciar_no_pisa_el_numero_guardado`)*
   - CA4: `PATCH /api/configuracion` (admin) con `{"whatsapp_numero": "+57 300 000 0000"}` → 200 y se guarda normalizado (`573000000000`: sin `+`, espacios ni guiones); vacío, con letras o fuera de 7–15 dígitos → 422 sin cambiar nada. *(`test_editar_numero_lo_normaliza`, `test_numero_invalido_da_422_sin_cambiar_nada`)*
@@ -188,6 +188,15 @@ Verificación en navegador: los criterios de interfaz se recorrieron en el naveg
   - CA3: `<base>` es `URL_PUBLICA` si está definida y, si no, la URL de la petición, igual que en las etiquetas Open Graph de RF-13. *(`test_sin_url_publica_robots_y_sitemap_usan_la_url_de_la_peticion` y los anteriores)*
 
 ## Pendientes
+
+- [ ] **RF-24 · Datos del negocio y pie de página** — desde `/admin` se guardan dirección, horario, Instagram, Google Maps, correo, nombre del vendedor, identificación y medios de pago en la tabla `configuracion`; la tienda los muestra en un pie de página. El WhatsApp es el de RF-14. *(tests en `tests/test_negocio.py`)*
+  - CA1: `GET /api/configuracion` (público) → 200 con `whatsapp_numero`, `direccion`, `horario`, `instagram_url`, `maps_url`, `correo`, `vendedor_nombre`, `vendedor_identificacion` y `medios_pago`; lo no configurado es `""`.
+  - CA2: `PATCH /api/configuracion` (admin) cambia solo los campos enviados: enviar solo `whatsapp_numero` conserva los demás datos, y enviar solo datos del negocio conserva el WhatsApp. `""` borra un dato del negocio; `null` o un cuerpo sin ningún campo → 422. Con `ADMIN_TOKEN` definido, sin token válido → 401.
+  - CA3: `instagram_url` y `maps_url` solo admiten URL `https://` con host; `correo` debe tener forma de correo; cada dato tiene un largo máximo (URL 500, correo 254, el resto 200). Un valor no válido → 422 con un mensaje en español, sin cambiar ningún dato.
+  - CA4: la tienda (`/`), el detalle (`/producto/{id}`) y la página de producto no disponible tienen un pie de página con los datos configurados. Cada dato vacío no se muestra, tampoco su grupo, y sin ningún dato el pie no aparece.
+  - CA5: los únicos enlaces del pie son `https://` (WhatsApp por `wa.me`, Instagram y Google Maps; el correo va como texto) y todo valor de la BD se escapa antes de insertarlo.
+  - CA6: `/admin`, sección "Configuración", tiene un formulario "Datos del negocio" que muestra los valores guardados, guarda solo los campos modificados y avisa de que todos, incluida la identificación, son públicos.
+  - CA7: la migración `0007` amplía `configuracion.valor` a 500 caracteres sin perder datos en una BD existente.
 
 - [ ] **RF-21 · Detalle de producto usable en pantallas bajas** — en el celular la X quedaba fuera de la pantalla y el gesto podía mover el catálogo.
   - CA1: por debajo de 640 px de ancho, el detalle ocupa todo el alto visible (`100dvh`, con respaldo `100vh`), sin franja ni esquinas redondeadas; desde 640 px sigue como ventana flotante sin superar el espacio disponible del velo. *(`test_rf21_detalle_en_pantallas_bajas`; en el navegador de Orca: a 390×600 y 498×835 el panel mide lo mismo que la ventana, con radio 0; a 844×390 va de 24 a 366 px y a 1280×800 queda centrado, con radio de 14 px. **No verificado en un celular real** (Safari iOS y Chrome Android): la emulación no distingue `vh` de `dvh`)*
