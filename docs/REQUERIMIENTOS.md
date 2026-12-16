@@ -216,6 +216,26 @@ Verificación en navegador: los criterios de interfaz se recorrieron en el naveg
   - CA3: el detalle se desplaza por dentro sin mover el catálogo, que conserva su posición al cerrar. *(en el navegador, en los tres tamaños: con la rueda al final del detalle, `scrollY` del catálogo no cambia, tampoco al cerrar, y el encabezado sigue en 0. El gesto táctil queda por probar en un celular real)*
   - CA4: sin regresiones en galería, carrito, Atrás/Escape y escritorio. Cada apertura del detalle empieza arriba. *(`uv run pytest`: 156 tests; en el navegador, en los tres tamaños: galería con flecha y teclado, "Ver carrito" (el fondo sigue bloqueado hasta cerrar el carrito), Escape, Atrás y reapertura con el panel arriba)*
 
+- [ ] **RF-26 · Ver, confirmar, cancelar y caducar pedidos** — desde `/admin` se consultan los pedidos y se cambia su estado; los pendientes caducan a las 12 horas y devuelven el stock. Migración `0009`. Modifica RF-6: un pedido nuevo queda `pendiente`. *(tests en `tests/test_pedidos.py`)*
+  - CA1: `GET /api/pedidos` → 200 con los pedidos, del más reciente al más antiguo (`id`, `cliente`, `telefono`, `total`, `estado`, `creado_en` y `caduca_en`, en UTC; `caduca_en` solo en los pendientes). `GET /api/pedidos/{id}` añade las líneas y la autorización (RF-25); id inexistente → 404.
+  - CA2: los pedidos llevan datos personales, así que `GET /api/pedidos`, `GET /api/pedidos/{id}` y `PATCH /api/pedidos/{id}` exigen `X-Admin-Token`: sin él o con uno incorrecto → 401, y **si `ADMIN_TOKEN` no está definido → 403** (a diferencia del resto de la administración, RF-5, no quedan abiertos).
+  - CA3: los estados son `pendiente`, `confirmado`, `entregado`, `cancelado` y `caducado`, más `anterior` (CA7). `PATCH /api/pedidos/{id}` con `{"estado": …}` admite solo estos cambios; cualquier otro → 409 con un mensaje en español, sin cambiar nada. Un valor que no sea `confirmado`, `entregado` o `cancelado` → 422.
+
+    | De | A | Stock |
+    |---|---|---|
+    | pendiente | confirmado | no cambia |
+    | pendiente | cancelado | se devuelve |
+    | pendiente | caducado (automático, CA4) | se devuelve |
+    | confirmado | entregado | no cambia |
+    | confirmado | cancelado | se devuelve |
+    | caducado | confirmado | se vuelve a reservar (CA6) |
+
+  - CA4: un pedido `pendiente` creado hace 12 horas o más pasa a `caducado`. No hay proceso en segundo plano: se aplica al consultar el catálogo (`GET /api/productos` y `GET /api/productos/{id}`), al crear un pedido (antes de comprobar el stock), al consultar o cambiar pedidos desde `/admin` y antes de editar un producto. Uno con menos de 12 horas no cambia.
+  - CA5: cada pedido devuelve su stock **una sola vez**, también si coinciden una cancelación y la caducidad, dos caducidades o dos cancelaciones, en secuencia o a la vez.
+  - CA6: confirmar un pedido `caducado` vuelve a descontar su stock (también de productos ya desactivados). Si alguno no alcanza → 409 que nombra cada producto y sus unidades disponibles; no se descuenta nada y el pedido sigue `caducado`.
+  - CA7: la migración `0009` deja **todos los pedidos ya existentes** en `anterior`, sin importar su fecha: no caducan, no devuelven stock y no admiten cambios de estado. No se pierde ningún pedido ni línea y el stock no cambia.
+  - CA8: `/admin` tiene una pestaña «Pedidos» con la lista (número, cliente, fecha, total y estado) y el detalle (teléfono, líneas, caducidad y autorización), con botones solo para los cambios permitidos. Cancelar pide confirmación. Los errores se muestran en el detalle, el texto de la BD se escapa y cabe a 1366 y 390 px.
+
 ## Descartados
 
 _Ninguno por ahora._
