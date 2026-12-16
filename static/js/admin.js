@@ -308,21 +308,31 @@ async function reactivarProducto(fila, boton) {
   }
 }
 
+/**
+ * Campos de la fila que se cambiaron a mano. Los intactos no se envían: pueden mostrar un valor viejo
+ * (p. ej. el stock anterior a un pedido, o a la cancelación o caducidad que ya lo devolvió).
+ */
+function cambiosDeFila(fila) {
+  const cambios = {};
+  for (const nombre of ["precio", "stock"]) {
+    const campo = fila.querySelector(`[name="${nombre}"]`);
+    if (campo.value !== campo.defaultValue) cambios[nombre] = Number(campo.value);
+  }
+  const categoria = fila.querySelector('[name="categoria_id"]');
+  if (!categoria.options[categoria.selectedIndex]?.defaultSelected) cambios.categoria_id = Number(categoria.value);
+  return cambios;
+}
+
 async function guardarProducto(fila, boton) {
   const precio = fila.querySelector('[name="precio"]');
   const stock = fila.querySelector('[name="stock"]');
-  const categoria = fila.querySelector('[name="categoria_id"]');
   if (!precio.reportValidity() || !stock.reportValidity()) return;
 
   boton.disabled = true;
   try {
     const p = await adminApi(`/api/productos/${fila.dataset.id}`, {
       method: "PATCH",
-      body: JSON.stringify({
-        precio: Number(precio.value),
-        stock: Number(stock.value),
-        categoria_id: Number(categoria.value),
-      }),
+      body: JSON.stringify(cambiosDeFila(fila)),
     });
     mostrarToast(`${p.nombre}: ${p.categoria} · ${cop(p.precio)} · ${p.stock} en stock`);
     await cargarTodo(); // los contadores de categorías pueden cambiar

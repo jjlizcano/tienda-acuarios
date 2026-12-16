@@ -420,6 +420,37 @@ def test_migracion_0009_no_caduca_ni_devuelve_stock_de_los_pedidos_existentes(bd
         assert db.get(Pedido, 1).total == 20_000
 
 
+# "Guardar" de una fila del inventario, con un stock que ya cambió
+
+
+@pytest.mark.parametrize("motivo", ["cancelado", "caducado"])
+def test_editar_otro_campo_conserva_el_stock_devuelto(client, motivo):
+    inicial = stock(1)
+    pedido = crear(client, (1, 2))
+    # El inventario se abrió con el pedido pendiente; después, el pedido devuelve su stock.
+    assert stock(1) == inicial - 2
+    if motivo == "cancelado":
+        assert cambiar(client, pedido, "cancelado").status_code == 200
+    else:
+        envejecer(pedido)
+
+    # "Guardar" de la fila solo envía lo modificado (cambiosDeFila, en admin.js).
+    respuesta = client.patch("/api/productos/1", json={"precio": 12_345}, headers=ADMIN)
+
+    assert respuesta.status_code == 200
+    assert (respuesta.json()["precio"], respuesta.json()["stock"]) == (12_345, inicial)
+    assert stock(1) == inicial
+
+
+def test_guardar_una_fila_sin_cambios_no_modifica_el_producto(client):
+    antes = client.get("/api/productos/1").json()
+
+    respuesta = client.patch("/api/productos/1", json={}, headers=ADMIN)
+
+    assert respuesta.status_code == 200
+    assert respuesta.json() == antes
+
+
 # CA8
 
 

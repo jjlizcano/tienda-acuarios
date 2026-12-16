@@ -788,10 +788,13 @@ def test_rf22_dialogo_de_edicion(client):
     assert cerrar.index("camposModificados().length") < cerrar.index("confirm(") < cerrar.index(".close()")
     assert 'fondo || e.target.closest("[data-cerrar-fotos]")) return intentarCerrarEdicion()' in admin_js
     assert admin_js.count("intentarCerrarEdicion()") == 4  # la definición, Escape, "cancel" y los clics
-    # CA7: la edición rápida de la fila sigue igual.
-    rapida = funcion_js(admin_js, "guardarProducto")
-    for campo in ("precio: Number", "stock: Number", "categoria_id: Number"):
-        assert campo in rapida
+    # CA7: la fila guarda precio, stock y categoría, pero solo envía lo modificado: un stock intacto
+    # puede ser viejo y pisaría el devuelto por un pedido cancelado o caducado (RF-26).
+    assert "body: JSON.stringify(cambiosDeFila(fila))" in funcion_js(admin_js, "guardarProducto")
+    cambios = funcion_js(admin_js, "cambiosDeFila")
+    assert 'for (const nombre of ["precio", "stock"])' in cambios
+    assert "if (campo.value !== campo.defaultValue) cambios[nombre] = Number(campo.value)" in cambios
+    assert "?.defaultSelected) cambios.categoria_id = Number(categoria.value)" in cambios
 
 
 def test_rf22_editar_nombre_y_descripcion_conserva_stock_y_fotos(client):
