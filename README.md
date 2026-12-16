@@ -45,7 +45,7 @@ cp .env.example .env
 | `ADMIN_TOKEN` | Token exigido en la cabecera `X-Admin-Token` para crear, editar y eliminar productos y categorías, para cambiar el número de WhatsApp y los datos del negocio para ver los productos inactivos en `/admin` y para ver y gestionar los pedidos. | Sin token: los endpoints de admin quedan abiertos, salvo los de pedidos, que responden 403. |
 | `DATABASE_URL` | URL de la base de datos. | `sqlite:///<repo>/acuarios.db` |
 | `MEDIA_DIR` | Carpeta de las fotos subidas desde `/admin` (servidas en `/media`). Una ruta relativa se toma desde la raíz del repo. | `<repo>/media` |
-| `URL_PUBLICA` | Base absoluta de la tienda (p. ej. `https://tienda.example.com`) para la vista previa al compartir `/producto/<id>`. | La URL de la petición (detrás de un proxy, arranca uvicorn con `--proxy-headers`). |
+| `URL_PUBLICA` | Base absoluta de la tienda (p. ej. `https://tienda.example.com`) para la vista previa al compartir `/producto/<id>`, las URL canónicas, los datos para buscadores, `robots.txt` y el sitemap. En producción conviene definirla. | La URL de la petición (detrás de un proxy, arranca uvicorn con `--proxy-headers` y declara el proxy en `FORWARDED_ALLOW_IPS`, o las URL salen con `http://`). |
 | `FORWARDED_ALLOW_IPS` | La lee uvicorn: IP o redes CIDR de los proxies de los que se acepta `X-Forwarded-For`, para limitar los abusos por la IP real de cada visitante. Detrás de un proxy en otro contenedor, la red de Docker (p. ej. `172.18.0.0/16`). | `127.0.0.1,::1`. Con un proxy sin declarar, los límites por IP quedan desactivados. |
 
 La app no carga `.env` por sí sola; pásalo a uvicorn con `--env-file .env`.
