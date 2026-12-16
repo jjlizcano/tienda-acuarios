@@ -232,6 +232,15 @@ Verificación en navegador: los criterios de interfaz se recorrieron en el naveg
 
 ## Pendientes
 
+- [ ] **RF-27 · Límites contra abuso** — límite de frecuencia en los pedidos y en los intentos fallidos del token, ids y cantidades fuera de rango sin errores 500, y errores de textos vacíos en español. Sin cambios en la BD.
+  - CA1: `POST /api/pedidos` admite 20 peticiones cada 10 minutos por dirección IP; la siguiente → 429 con un mensaje en español y `Retry-After`, sin crear el pedido ni descontar stock. Al pasar la ventana se vuelve a admitir. Otra IP no se ve afectada. (pendiente)
+  - CA2: tras 10 intentos con un `X-Admin-Token` incorrecto en 15 minutos desde una IP, cualquier petición de esa IP que envíe un token a un endpoint protegido → 429 con un mensaje en español y `Retry-After`, también si el token es el correcto. Las peticiones sin token no cuentan, los aciertos tampoco, y el catálogo público sigue respondiendo. (pendiente)
+  - CA3: la IP es la que entrega uvicorn: solo cree `X-Forwarded-For` si la petición viene de un proxy listado en `FORWARDED_ALLOW_IPS`, y la app no toma de esa cabecera la identidad del cliente. (pendiente)
+  - CA4: si una petición llega de una red privada con `X-Forwarded-For` y uvicorn no la aplicó (proxy sin declarar), no se limita por IP, para no bloquear a todos los clientes a la vez, y queda un aviso en el registro. (pendiente)
+  - CA5: un id que no cabe en la BD (p. ej. `2**63`) se trata como inexistente y no da 500: 404 en las rutas (también `/producto/{id}`), 400 "Productos inexistentes" en un pedido y 422 en `categoria_id`. Un número no finito (`1e400`) → 422. (pendiente)
+  - CA6: el máximo de 99 unidades se aplica a la suma de las líneas de cada producto: con más → 422 con un mensaje en español, sin crear el pedido ni descontar stock. (pendiente)
+  - CA7: el nombre y la descripción del producto (al crear y al editar), el nombre de categoría y el nombre del cliente con solo espacios, o más cortos que el mínimo → 422 con un mensaje en español que nombra el campo, sin guardar nada; en los formularios no se pierde lo escrito. (pendiente)
+
 - [ ] **RF-21 · Detalle de producto usable en pantallas bajas** — en el celular la X quedaba fuera de la pantalla y el gesto podía mover el catálogo.
   - CA1: por debajo de 640 px de ancho, el detalle ocupa todo el alto visible (`100dvh`, con respaldo `100vh`), sin franja ni esquinas redondeadas; desde 640 px sigue como ventana flotante sin superar el espacio disponible del velo. *(`test_rf21_detalle_en_pantallas_bajas`; en el navegador de Orca: a 390×600 y 498×835 el panel mide lo mismo que la ventana, con radio 0; a 844×390 va de 24 a 366 px y a 1280×800 queda centrado, con radio de 14 px. **No verificado en un celular real** (Safari iOS y Chrome Android): la emulación no distingue `vh` de `dvh`)*
   - CA2: al desplazar el detalle, la X sigue visible arriba y cierra. *(`test_rf21_detalle_en_pantallas_bajas`; en el navegador, en los tres tamaños: al final del scroll la X (44×44 px) no cambia de sitio y un clic cierra)*
