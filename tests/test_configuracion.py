@@ -28,7 +28,7 @@ def crear_pedido(client) -> dict:
     producto = client.get("/api/productos").json()[0]
     respuesta = client.post(
         "/api/pedidos",
-        json={"cliente": "Ana", "telefono": "3001234567", "items": [{"producto_id": producto["id"], "cantidad": 1}]},
+        json={"cliente": "Ana", "telefono": "3001234567", "autoriza_datos": True, "items": [{"producto_id": producto["id"], "cantidad": 1}]},
     )
     assert respuesta.status_code == 201
     return respuesta.json()

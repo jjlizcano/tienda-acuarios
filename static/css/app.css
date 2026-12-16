@@ -621,6 +621,45 @@
   .pie li + li { margin-top: var(--esp-1); }
   .pie-rotulo { font-weight: 600; }
   .pie a { text-decoration: underline; text-underline-offset: 4px; }
+  .pie-legal {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--esp-2) var(--esp-6);
+    max-width: 80rem;
+    margin: 0 auto;
+    padding: var(--esp-4);
+    box-sizing: border-box;
+  }
+  .pie-grupos + .pie-legal, #pie-datos:not(:empty) + .pie-legal { border-top: var(--borde); }
+
+  /* ---------- Autorización de datos en el carrito (RF-25) ---------- */
+  .autorizacion {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--esp-2);
+    font-size: var(--texto-xs);
+    color: var(--color-texto-2);
+  }
+  .autorizacion input { flex: none; width: 1rem; height: 1rem; margin: 0; accent-color: var(--color-acento); }
+  .autorizacion a { color: var(--color-acento); text-decoration: underline; }
+
+  /* ---------- Páginas legales (RF-25), sin Tailwind ---------- */
+  .pagina-legal { display: flex; flex-direction: column; min-height: 100vh; }
+  .pagina-legal header { padding: var(--esp-4); }
+  .pagina-legal .marca { color: inherit; text-decoration: none; }
+  .pagina-legal main {
+    flex: 1;
+    width: 100%;
+    max-width: 44rem;
+    margin: 0 auto;
+    padding: var(--esp-6) var(--esp-4) var(--esp-8);
+    box-sizing: border-box;
+    overflow-wrap: anywhere;
+  }
+  .pagina-legal h1 { margin: 0 0 var(--esp-4); font-size: var(--texto-lg); }
+  .pagina-legal h2 { margin: var(--esp-6) 0 var(--esp-2); font-size: var(--texto-md); }
+  .pagina-legal main a { text-decoration: underline; }
+  .pagina-legal .pie-rotulo { font-weight: 600; }
 
   /* ---------- Página de producto no disponible (sin Tailwind) ---------- */
   .pagina-aviso {

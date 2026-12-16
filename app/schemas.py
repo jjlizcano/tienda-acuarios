@@ -177,6 +177,16 @@ class PedidoIn(BaseModel):
     cliente: str = Field(min_length=2, max_length=100)
     telefono: str = Field(max_length=30)
     items: list[ItemPedidoIn] = Field(min_length=1, max_length=50)
+    # Autorización del tratamiento de datos (RF-25). El default se valida para que falte o sea
+    # distinta de `true` dé el mismo mensaje en español.
+    autoriza_datos: bool = Field(default=False, validate_default=True)
+
+    @field_validator("autoriza_datos", mode="before")
+    @classmethod
+    def _autorizacion(cls, v: object) -> bool:
+        if v is not True:
+            raise ValueError("Para hacer el pedido debes autorizar el tratamiento de tus datos")
+        return v
 
     @field_validator("telefono")
     @classmethod

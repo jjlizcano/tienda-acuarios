@@ -79,6 +79,9 @@ class Pedido(Base):
     creado_en: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC)
     )
+    # Autorización de datos (RF-25). NULL en los pedidos anteriores: no se registró ninguna.
+    autorizacion_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    autorizacion_version: Mapped[str | None] = mapped_column(String(20))
 
     items: Mapped[list["PedidoItem"]] = relationship(
         back_populates="pedido", cascade="all, delete-orphan"

@@ -38,7 +38,7 @@ def test_crear_pedido_valido_descuenta_stock(client):
 
     resp = client.post("/api/pedidos", json={
         "cliente": "Ana Pérez",
-        "telefono": "300 123 4567",
+        "telefono": "300 123 4567", "autoriza_datos": True,
         "items": [
             {"producto_id": prime["id"], "cantidad": 2},
             {"producto_id": chihiros["id"], "cantidad": 1},
@@ -67,7 +67,7 @@ def test_rechaza_pedido_sin_stock_suficiente(client):
 
     resp = client.post("/api/pedidos", json={
         "cliente": "Ana Pérez",
-        "telefono": "3001234567",
+        "telefono": "3001234567", "autoriza_datos": True,
         "items": [
             {"producto_id": prime["id"], "cantidad": 1},
             {"producto_id": fluval["id"], "cantidad": fluval["stock"] + 1},

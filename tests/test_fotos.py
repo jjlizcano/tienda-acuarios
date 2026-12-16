@@ -798,7 +798,7 @@ def test_rf22_editar_nombre_y_descripcion_conserva_stock_y_fotos(client):
     producto = un_producto(client)
     fotos = subir_varias(client, producto["id"], [jpg(), jpg()]).json()
     # Un pedido mientras el diálogo está abierto: como el PATCH no lleva el stock, el descuento se mantiene.
-    pedido = {"cliente": "Ana Pérez", "telefono": "3001234567", "items": [{"producto_id": producto["id"], "cantidad": 1}]}
+    pedido = {"cliente": "Ana Pérez", "telefono": "3001234567", "autoriza_datos": True, "items": [{"producto_id": producto["id"], "cantidad": 1}]}
     assert client.post("/api/pedidos", json=pedido).status_code == 201
 
     resp = client.patch(

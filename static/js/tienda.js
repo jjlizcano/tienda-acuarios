@@ -387,7 +387,10 @@ function renderDetalle() {
         <button type="button" data-ver-carrito class="enlace cursor-pointer text-sm">Ver carrito</button>
       </div>
     </div>
-    ${pie && `<footer class="pie pie-detalle"><div class="pie-grupos">${pie}</div></footer>`}`;
+    <footer class="pie pie-detalle">
+      ${pie && `<div class="pie-grupos">${pie}</div>`}
+      ${document.querySelector("#pie .pie-legal").outerHTML}
+    </footer>`;
 }
 
 /** En el celular abre el menú nativo de compartir; si no existe, copia el enlace. */
@@ -433,6 +436,7 @@ async function finalizarPedido(evento) {
       body: JSON.stringify({
         cliente: form.cliente.value,
         telefono: form.telefono.value,
+        autoriza_datos: form.autoriza_datos.checked,
         items,
       }),
     });
