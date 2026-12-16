@@ -54,6 +54,57 @@ function mostrarToast(mensaje, tipo = "ok") {
   temporizadorToast = setTimeout(() => toast.classList.add("opacity-0", "translate-y-4"), 3000);
 }
 
+// ---------- Pie de página (RF-24): tienda, detalle y páginas nuevas ----------
+
+/**
+ * Datos del negocio de /api/configuracion. Lo vacío no se muestra; sin nada, devuelve "".
+ * Todo se escapa y solo hay enlaces https (el correo va como texto).
+ */
+function htmlPie(c) {
+  if (!c) return "";
+  const dato = (clave) => escaparHTML(c[clave] ?? "");
+  const enlace = (url, texto) => /^https:\/\//i.test(url)
+    ? `<a href="${escaparHTML(url)}" target="_blank" rel="noopener" class="enlace">${texto}</a>`
+    : "";
+  const campo = (clave, rotulo) => c[clave] ? `<span class="pie-rotulo">${rotulo}:</span> ${dato(clave)}` : "";
+  const numero = /^\d+$/.test(c.whatsapp_numero) ? c.whatsapp_numero : "";
+  return [
+    ["Contacto", [
+      numero && enlace(`https://wa.me/${numero}`, `WhatsApp +${numero}`),
+      campo("correo", "Correo"),
+      enlace(c.instagram_url, "Instagram"),
+    ]],
+    ["Visítanos", [
+      dato("direccion"),
+      campo("horario", "Horario"),
+      enlace(c.maps_url, "Ver en Google Maps"),
+    ]],
+    ["Vendedor", [
+      dato("vendedor_nombre"),
+      campo("vendedor_identificacion", "Identificación"),
+      campo("medios_pago", "Medios de pago"),
+    ]],
+  ].map(([titulo, lineas]) => {
+    const visibles = lineas.filter(Boolean);
+    return visibles.length
+      ? `<section><h2>${titulo}</h2><ul>${visibles.map((l) => `<li>${l}</li>`).join("")}</ul></section>`
+      : "";
+  }).join("");
+}
+
+function pintarPie(pie, config) {
+  const html = htmlPie(config);
+  pie.innerHTML = html && `<div class="pie-grupos">${html}</div>`;
+  pie.hidden = !html;
+}
+
+/** Para las páginas que no necesitan la configuración para nada más. */
+function cargarPie() {
+  api("/api/configuracion")
+    .then((config) => pintarPie(document.getElementById("pie"), config))
+    .catch(() => {}); // sin configuración, la página queda sin pie
+}
+
 // ---------- Fotos de producto (RF-16 CA1 y CA2): tienda e inventario de /admin ----------
 
 /**

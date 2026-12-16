@@ -179,6 +179,13 @@
     color: var(--color-peligro);
   }
 
+  /* Aviso de que un dato se publica (RF-24 CA6) */
+  .aviso-publico {
+    background: var(--color-fondo);
+    border: 1px solid var(--color-borde-fuerte);
+    border-radius: var(--radio-md);
+  }
+
   .etiqueta {
     padding: 0.125rem var(--esp-2);
     border: 1px solid currentColor;
@@ -590,9 +597,35 @@
     font-variant-numeric: tabular-nums;
   }
 
+  /* ---------- Pie de página (RF-24) ---------- */
+  /* Sin `display` en .pie: anularía el atributo hidden en las páginas sin Tailwind. */
+  .pie {
+    background: var(--color-superficie);
+    border-top: var(--borde);
+    color: var(--color-texto-2);
+    font-size: var(--texto-sm);
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+  .pie-grupos {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+    gap: var(--esp-6);
+    max-width: 80rem;
+    margin: 0 auto;
+    padding: var(--esp-6) var(--esp-4);
+    box-sizing: border-box;
+  }
+  .pie h2 { margin: 0 0 var(--esp-2); color: var(--color-texto); font-size: var(--texto-sm); }
+  .pie ul { margin: 0; padding: 0; list-style: none; }
+  .pie li + li { margin-top: var(--esp-1); }
+  .pie-rotulo { font-weight: 600; }
+  .pie a { text-decoration: underline; text-underline-offset: 4px; }
+
   /* ---------- Página de producto no disponible (sin Tailwind) ---------- */
   .pagina-aviso {
     display: grid;
+    grid-template-rows: 1fr auto;
     place-items: center;
     min-height: 100vh;
     padding: var(--esp-4);
@@ -602,7 +635,8 @@
   .pagina-aviso main { padding: var(--esp-8) var(--esp-6); }
   .pagina-aviso h1 { margin: var(--esp-2) 0 var(--esp-6); font-size: var(--texto-lg); }
   .pagina-aviso .marca { margin: 0; color: var(--color-texto-2); font-size: var(--texto-sm); }
-  .pagina-aviso a { text-decoration: none; }
+  .pagina-aviso main a { text-decoration: none; }
+  .pagina-aviso .pie { justify-self: stretch; }
 }
 
 /* comun.js marca el tipo de toast con estas clases: se les da el color de la paleta.

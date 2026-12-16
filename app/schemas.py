@@ -1,7 +1,8 @@
 import re
 from datetime import datetime
+from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
 
 
 
@@ -77,24 +78,92 @@ class ProductoActualizar(BaseModel):
 
 
 class ConfiguracionOut(BaseModel):
-    whatsapp_numero: str  # solo dígitos; vacío si no está configurado
+    """Ajustes públicos de la tienda; lo no configurado llega vacío."""
+
+    whatsapp_numero: str = ""  # solo dígitos
+    # Datos del negocio (RF-24): se muestran en el pie de página.
+    direccion: str = ""
+    horario: str = ""
+    instagram_url: str = ""
+    maps_url: str = ""
+    correo: str = ""
+    vendedor_nombre: str = ""
+    vendedor_identificacion: str = ""
+    medios_pago: str = ""
+
+
+# Largo máximo de cada dato del negocio (RF-24 CA3).
+MAXIMOS_NEGOCIO = {
+    "direccion": ("La dirección", 200),
+    "horario": ("El horario", 200),
+    "instagram_url": ("El enlace de Instagram", 500),
+    "maps_url": ("El enlace de Google Maps", 500),
+    "correo": ("El correo", 254),
+    "vendedor_nombre": ("El nombre del vendedor", 200),
+    "vendedor_identificacion": ("La identificación", 200),
+    "medios_pago": ("Los medios de pago", 200),
+}
+
+
+def es_url_https(valor: str) -> bool:
+    """https con host; sin espacios, caracteres de control ni barras invertidas."""
+    if any(c.isspace() or not c.isprintable() or c == "\\" for c in valor):
+        return False
+    try:
+        partes = urlsplit(valor)
+        return partes.scheme == "https" and bool(partes.hostname)
+    except ValueError:
+        return False
 
 
 class ConfiguracionActualizar(BaseModel):
+    """Solo cambian los campos enviados (RF-24 CA2)."""
+
     model_config = ConfigDict(str_strip_whitespace=True)
 
-    whatsapp_numero: str = Field(max_length=30)
+    whatsapp_numero: str | None = Field(default=None, max_length=30)
+    direccion: str | None = None
+    horario: str | None = None
+    instagram_url: str | None = None
+    maps_url: str | None = None
+    correo: str | None = None
+    vendedor_nombre: str | None = None
+    vendedor_identificacion: str | None = None
+    medios_pago: str | None = None
+
+    @model_validator(mode="after")
+    def _algun_campo(self):
+        """Un cuerpo vacío o un `null` no significan nada: se rechazan en vez de ignorarse."""
+        if not self.model_fields_set or any(getattr(self, c) is None for c in self.model_fields_set):
+            raise ValueError("Envía al menos un dato, sin valores nulos")
+        return self
 
     @field_validator("whatsapp_numero")
     @classmethod
-    def _whatsapp(cls, v: str) -> str:
+    def _whatsapp(cls, v: str | None) -> str | None:
         """Acepta "+57 300 000-0000" y lo guarda como "573000000000" (formato de wa.me)."""
+        if v is None:
+            return v
         if not re.fullmatch(r"[\d\s+-]+", v):
             raise ValueError("Número de WhatsApp inválido: usa solo dígitos, espacios, + o guiones")
         digitos = re.sub(r"\D", "", v)
         if not 7 <= len(digitos) <= 15:
             raise ValueError("Número de WhatsApp inválido: usa entre 7 y 15 dígitos")
         return digitos
+
+    @field_validator(*MAXIMOS_NEGOCIO)
+    @classmethod
+    def _dato_del_negocio(cls, v: str | None, info: ValidationInfo) -> str | None:
+        if not v:  # "" borra el dato
+            return v
+        nombre, maximo = MAXIMOS_NEGOCIO[info.field_name]
+        if len(v) > maximo:
+            raise ValueError(f"{nombre} admite máximo {maximo} caracteres")
+        if info.field_name.endswith("_url") and not es_url_https(v):
+            raise ValueError(f"{nombre} debe ser una dirección que empiece por https://")
+        if info.field_name == "correo" and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", v):
+            raise ValueError("El correo no es válido")
+        return v
 
 
 class ItemPedidoIn(BaseModel):

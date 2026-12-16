@@ -21,7 +21,7 @@ class Configuracion(Base):
     __tablename__ = "configuracion"
 
     clave: Mapped[str] = mapped_column(String(50), primary_key=True)
-    valor: Mapped[str] = mapped_column(String(200))
+    valor: Mapped[str] = mapped_column(String(500))
 
 
 class Producto(Base):

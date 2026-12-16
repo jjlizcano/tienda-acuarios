@@ -9,6 +9,7 @@ const estado = {
   // id -> { id, nombre, precio, stock, imagen_url, cantidad }
   carrito: cargarCarrito(),
   whatsapp: "", // número de la tienda (RF-14), solo dígitos; vacío si no está configurado
+  configuracion: null, // respuesta de /api/configuracion, para el pie de página (RF-24)
 };
 
 const $ = (id) => document.getElementById(id);
@@ -266,8 +267,10 @@ function urlWhatsappProducto(p) {
 }
 
 async function cargarConfiguracion() {
-  const { whatsapp_numero } = await api("/api/configuracion");
-  estado.whatsapp = whatsapp_numero;
+  const config = await api("/api/configuracion");
+  estado.configuracion = config;
+  estado.whatsapp = config.whatsapp_numero;
+  pintarPie($("pie"), config);
   if (productoEnDetalle && detalleAbierto()) renderDetalle(); // el detalle pudo abrirse antes
 }
 
@@ -348,6 +351,7 @@ function renderDetalle() {
   const p = productoEnDetalle;
   const agotado = p.stock <= 0;
   const whatsapp = urlWhatsappProducto(p);
+  const pie = htmlPie(estado.configuracion); // el detalle tapa la tienda: lleva su propio pie (RF-24)
   $("detalle-contenido").innerHTML = `
     <div class="sticky top-0 z-10 h-0">
       <button type="button" data-cerrar-detalle aria-label="Cerrar detalle" class="btn-icono cerrar-flotante absolute right-3 top-3 size-11">
@@ -382,7 +386,8 @@ function renderDetalle() {
         </div>
         <button type="button" data-ver-carrito class="enlace cursor-pointer text-sm">Ver carrito</button>
       </div>
-    </div>`;
+    </div>
+    ${pie && `<footer class="pie pie-detalle"><div class="pie-grupos">${pie}</div></footer>`}`;
 }
 
 /** En el celular abre el menú nativo de compartir; si no existe, copia el enlace. */
