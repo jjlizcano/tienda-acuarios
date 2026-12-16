@@ -12,6 +12,9 @@ from .schemas import ConfiguracionOut
 # Versión de la política de datos y de su autorización; se guarda en cada pedido (RF-25 CA6).
 # Súbela cuando cambie el texto de la política o el de la casilla del carrito.
 VERSION_PRIVACIDAD = "1"
+# Fecha de entrada en vigencia de esa versión (D. 1377, art. 13 num. 6); cámbiala junto con la versión.
+# La persona dueña la confirma o ajusta al publicar.
+VIGENCIA_PRIVACIDAD = "16 de diciembre de 2026"
 
 URL_SIC = "https://www.sic.gov.co/tema/proteccion-al-consumidor"
 
@@ -104,8 +107,9 @@ Si te retractas, el contrato se deshace y se te devuelve el dinero que hayas pag
 
 <h2>Si no hay producto o la entrega se incumple (artículo 50)</h2>
 <p>Si el producto que pediste no está disponible, debemos avisarte de inmediato. Si no está disponible o la entrega
-supera el plazo pactado, puedes terminar el contrato y recibir todo lo que pagaste, sin descuentos ni retenciones,
-en máximo quince (15) días calendario.</p>
+supera el plazo pactado o, si no se pactó, treinta (30) días calendario desde el día siguiente a tu pedido, puedes
+terminar el contrato y recibir todo lo que pagaste, sin descuentos ni retenciones, en máximo quince (15) días
+calendario.</p>
 
 <h2>Garantía legal (artículos 7, 8, 11 y 16)</h2>
 <p>Respondemos por la calidad, idoneidad, seguridad y buen estado y funcionamiento de los productos. La garantía
@@ -175,8 +179,8 @@ en tu navegador.</p>
   <li>Conocer, actualizar y rectificar tus datos.</li>
   <li>Pedir prueba de la autorización que diste.</li>
   <li>Saber qué uso se les ha dado.</li>
-  <li>Revocar la autorización o pedir que se eliminen tus datos. No procede mientras exista un deber legal o
-  contractual de conservarlos.</li>
+  <li>Revocar la autorización o pedir que se eliminen tus datos. No procede cuando tengas un deber legal o
+  contractual de permanecer en la base de datos.</li>
   <li>Acceder gratis a tus datos.</li>
   <li>Presentar quejas ante la Superintendencia de Industria y Comercio.</li>
 </ul>
@@ -197,7 +201,7 @@ y por qué, y a dónde responderte:</p>
 por tus datos, debes haber hecho la consulta o el reclamo a la tienda (artículo 16).</p>
 
 <h2>Vigencia</h2>
-<p>Versión {VERSION_PRIVACIDAD} de esta política. Rige desde su publicación en esta página. Los cambios importantes
+<p>Versión {VERSION_PRIVACIDAD} de esta política, en vigencia desde el {VIGENCIA_PRIVACIDAD}. Los cambios importantes
 se informarán antes de aplicarlos, y los datos se conservan según los plazos de arriba.</p>
 """
 

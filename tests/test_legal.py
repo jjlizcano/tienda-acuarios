@@ -7,7 +7,7 @@ from alembic.runtime.migration import MigrationContext
 from sqlalchemy import func, select
 
 from app.database import Base, SessionLocal, engine
-from app.legal import ENLACES_PIE, TITULOS, URL_SIC, VERSION_PRIVACIDAD
+from app.legal import ENLACES_PIE, TITULOS, URL_SIC, VERSION_PRIVACIDAD, VIGENCIA_PRIVACIDAD
 from app.migraciones import configuracion_alembic, migrar_bd
 from app.models import Pedido, PedidoItem
 
@@ -181,6 +181,23 @@ def test_migracion_0008_deja_sin_autorizacion_los_pedidos_anteriores(bd_vacia):
         assert (item.pedido_id, item.cantidad, item.subtotal) == (1, 2, 20_000)
     with engine.connect() as conn:
         assert compare_metadata(MigrationContext.configure(conn), Base.metadata) == []
+
+
+def test_privacidad_muestra_la_fecha_de_vigencia(client):
+    pagina = client.get("/privacidad").text
+
+    assert f"Versión {VERSION_PRIVACIDAD} de esta política, en vigencia desde el {VIGENCIA_PRIVACIDAD}." in pagina
+
+
+def test_revocar_y_entrega_sin_plazo_pactado_siguen_la_norma(client):
+    privacidad = " ".join(client.get("/privacidad").text.split())
+    cambios = " ".join(client.get("/cambios-devoluciones-garantia").text.split())
+
+    assert "No procede cuando tengas un deber legal o contractual de permanecer en la base de datos." in privacidad
+    assert (
+        "supera el plazo pactado o, si no se pactó, treinta (30) días calendario desde el día siguiente a tu pedido"
+        in cambios
+    )
 
 
 # CA8, CA9 y CA10: lo que cada texto debe decir (y lo que no)
