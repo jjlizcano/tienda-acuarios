@@ -9,7 +9,7 @@ from app.limites import PEDIDOS, TOKEN_FALLIDO, Limite
 from app.main import app
 
 TOKEN = "token-de-prueba"
-IP_A, IP_B = "1.1.1.1", "8.8.8.8"
+IP_A, IP_B = "203.0.113.1", "203.0.113.2"  # rangos de documentación
 IP_PROXY = "172.18.0.2"  # el proxy dentro de la red de Docker
 ENORME = 2**63
 
@@ -132,8 +132,8 @@ def test_con_el_proxy_declarado_se_limita_por_la_ip_real(client):
 def test_la_cabecera_de_un_desconocido_no_cambia_su_identidad(client):
     atacante = desde(IP_A, ProxyHeadersMiddleware(app, trusted_hosts="172.18.0.0/16"))
     for n in range(PEDIDOS.maximo):
-        atacante.post("/api/pedidos", json=pedido(producto_id=999), headers=reenviado(f"9.9.9.{n}"))
-    r = atacante.post("/api/pedidos", json=pedido(), headers=reenviado("9.9.9.200"))
+        atacante.post("/api/pedidos", json=pedido(producto_id=999), headers=reenviado(f"198.51.100.{n}"))
+    r = atacante.post("/api/pedidos", json=pedido(), headers=reenviado("198.51.100.200"))
     assert r.status_code == 429
 
 
@@ -141,7 +141,7 @@ def test_con_un_proxy_sin_declarar_no_se_bloquea_a_todos(client, con_token, monk
     monkeypatch.setattr(limites, "_aviso_proxy_dado", False)
     proxy = desde(IP_PROXY)
     for n in range(PEDIDOS.maximo + 1):
-        r = proxy.post("/api/pedidos", json=pedido(producto_id=999), headers=reenviado(f"9.9.9.{n}"))
+        r = proxy.post("/api/pedidos", json=pedido(producto_id=999), headers=reenviado(f"198.51.100.{n}"))
         assert r.status_code == 400
     for _ in range(TOKEN_FALLIDO.maximo + 1):
         r = proxy.get("/api/pedidos", headers={**reenviado(IP_A), "X-Admin-Token": "otro"})
@@ -150,9 +150,9 @@ def test_con_un_proxy_sin_declarar_no_se_bloquea_a_todos(client, con_token, monk
 
 
 def test_en_ipv6_el_limite_es_por_red_64(client):
-    agotar_pedidos(desde("2606:4700::1"))
-    assert desde("2606:4700::2").post("/api/pedidos", json=pedido()).status_code == 429
-    assert desde("2606:4700:0:1::1").post("/api/pedidos", json=pedido()).status_code == 201
+    agotar_pedidos(desde("2001:db8::1"))
+    assert desde("2001:db8::2").post("/api/pedidos", json=pedido()).status_code == 429
+    assert desde("2001:db8:0:1::1").post("/api/pedidos", json=pedido()).status_code == 201
 
 
 # ---------- CA5: números fuera de rango ----------
@@ -268,3 +268,7 @@ def test_nombre_del_cliente_en_blanco(client):
     r = client.post("/api/pedidos", json=pedido(cliente="    "))
     assert mensaje(r) == "El nombre del cliente no puede quedar en blanco"
     assert stock(client) == antes
+
+
+def test_la_documentacion_de_la_api_sigue_generandose(client):
+    assert client.get("/openapi.json").status_code == 200
