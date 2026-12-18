@@ -974,12 +974,47 @@ $("form-categoria").addEventListener("submit", async (e) => {
   }
 });
 
-// ---------- Configuración (RF-14) ----------
+// ---------- Configuración (RF-14 y RF-24) ----------
+
+/** Lo que hay guardado, para enviar solo lo que cambie (RF-24 CA6). */
+let negocioGuardado = {};
+
+function camposNegocio() {
+  return [...$("form-negocio").querySelectorAll("input")];
+}
 
 async function cargarConfiguracion() {
-  const { whatsapp_numero } = await api("/api/configuracion");
-  $("whatsapp-numero").value = whatsapp_numero;
+  const config = await api("/api/configuracion");
+  $("whatsapp-numero").value = config.whatsapp_numero;
+  for (const campo of camposNegocio()) campo.value = config[campo.name];
+  negocioGuardado = config;
+  // Se habilita al cargar: con el formulario en blanco por un fallo no se debe guardar.
+  $("form-negocio").querySelector("button").disabled = false;
 }
+
+$("form-negocio").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const form = e.target;
+  const cambios = Object.fromEntries(
+    camposNegocio()
+      .filter((campo) => campo.value.trim() !== negocioGuardado[campo.name])
+      .map((campo) => [campo.name, campo.value.trim()]),
+  );
+  if (!Object.keys(cambios).length) return mostrarToast("No hay cambios en los datos del negocio");
+  const boton = form.querySelector("button");
+  boton.disabled = true;
+  try {
+    negocioGuardado = await adminApi("/api/configuracion", { method: "PATCH", body: JSON.stringify(cambios) });
+    for (const campo of camposNegocio()) {
+      if (campo.name in cambios) campo.value = negocioGuardado[campo.name];
+    }
+    mostrarToast("Datos del negocio guardados");
+  } catch (err) {
+    mostrarToast(err.message, "error");
+  } finally {
+    boton.disabled = false;
+  }
+});
 
 $("form-configuracion").addEventListener("submit", async (e) => {
   e.preventDefault();

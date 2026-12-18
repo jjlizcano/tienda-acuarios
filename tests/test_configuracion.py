@@ -12,6 +12,12 @@ from app.models import Configuracion, PedidoItem, Producto
 
 TOKEN = "token-de-prueba"
 NUMERO = "573000000000"  # ficticio: el mismo que fija conftest.py en WHATSAPP_NUMBER
+# Datos del negocio (RF-24), sin configurar.
+SIN_DATOS = dict.fromkeys(
+    ["direccion", "horario", "instagram_url", "maps_url", "correo", "vendedor_nombre",
+     "vendedor_identificacion", "medios_pago"],
+    "",
+)
 
 
 def numero(client) -> str:
@@ -35,7 +41,7 @@ def test_configuracion_publica_parte_de_whatsapp_number(client):
     respuesta = client.get("/api/configuracion")
 
     assert respuesta.status_code == 200
-    assert respuesta.json() == {"whatsapp_numero": NUMERO}
+    assert respuesta.json() == {"whatsapp_numero": NUMERO, **SIN_DATOS}
 
 
 def test_sin_whatsapp_number_el_numero_queda_vacio(bd_vacia, monkeypatch):
@@ -65,7 +71,7 @@ def test_editar_numero_lo_normaliza(client):
     respuesta = client.patch("/api/configuracion", json={"whatsapp_numero": " +57 300 000-0001 "})
 
     assert respuesta.status_code == 200
-    assert respuesta.json() == {"whatsapp_numero": "573000000001"}
+    assert respuesta.json() == {"whatsapp_numero": "573000000001", **SIN_DATOS}
     assert numero(client) == "573000000001"
 
 

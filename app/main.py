@@ -89,6 +89,9 @@ PAGINA_NO_ENCONTRADO = """<!doctype html>
 <body class="pagina-aviso">
 <main class="panel"><p class="marca">Acuaviver</p><h1>Este producto ya no está disponible</h1>
 <a href="/" class="btn btn-primario">Ver la tienda</a></main>
+<footer id="pie" class="pie" hidden></footer>
+<script src="/static/js/comun.js"></script>
+<script>cargarPie();</script>
 </body>
 </html>"""
 
@@ -590,10 +593,15 @@ def numero_whatsapp(db: Session) -> str:
     return ajuste.valor if ajuste else ""
 
 
+def leer_configuracion(db: Session) -> ConfiguracionOut:
+    guardados = {a.clave: a.valor for a in db.scalars(select(Configuracion))}
+    return ConfiguracionOut(**{c: guardados.get(c, "") for c in ConfiguracionOut.model_fields})
+
+
 @app.get("/api/configuracion", response_model=ConfiguracionOut)
 def obtener_configuracion(db: DB):
-    """Público: la tienda lo usa para el enlace "Preguntar por WhatsApp" del detalle."""
-    return ConfiguracionOut(whatsapp_numero=numero_whatsapp(db))
+    """Público: el WhatsApp del detalle (RF-14) y los datos del negocio del pie de página (RF-24)."""
+    return leer_configuracion(db)
 
 
 @app.patch(
@@ -602,14 +610,15 @@ def obtener_configuracion(db: DB):
     dependencies=[Depends(requiere_admin)],
 )
 def actualizar_configuracion(datos: ConfiguracionActualizar, db: DB):
-    """Se aplica de inmediato a los pedidos nuevos y al detalle de producto, sin reiniciar."""
-    ajuste = db.get(Configuracion, CLAVE_WHATSAPP)
-    if ajuste is None:
-        db.add(Configuracion(clave=CLAVE_WHATSAPP, valor=datos.whatsapp_numero))
-    else:
-        ajuste.valor = datos.whatsapp_numero
+    """Cambia solo lo enviado y se aplica de inmediato, sin reiniciar."""
+    for clave, valor in datos.model_dump(exclude_unset=True).items():
+        ajuste = db.get(Configuracion, clave)
+        if ajuste is None:
+            db.add(Configuracion(clave=clave, valor=valor))
+        else:
+            ajuste.valor = valor
     db.commit()
-    return ConfiguracionOut(whatsapp_numero=datos.whatsapp_numero)
+    return leer_configuracion(db)
 
 
 # ---------- Pedidos ----------
