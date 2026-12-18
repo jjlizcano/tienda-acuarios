@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>Administración · Acuaviver</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap">
@@ -141,7 +142,7 @@
 
       <!-- Datos del negocio (RF-24) -->
       <h3 class="separado mt-6 pt-5 font-bold">Datos del negocio</h3>
-      <p id="aviso-publico" class="aviso-publico mt-2 p-3 text-sm"><strong>Todo esto es público.</strong> Lo que guardes aquí, incluida la identificación, se muestra en el pie de página de la tienda y lo puede consultar cualquiera en /api/configuracion. El WhatsApp también se muestra. Deja vacío lo que no quieras publicar.</p>
+      <p id="aviso-publico" class="aviso-publico mt-2 p-3 text-sm"><strong>Lo que guardes aquí se publica.</strong> La dirección, el horario, los enlaces, el correo, los medios de pago y el WhatsApp se muestran en la tienda y los puede consultar cualquiera en /api/configuracion. Los datos del vendedor salen en las páginas legales: el nombre o razón social, en «Términos y condiciones» y «Privacidad»; el NIT, solo en «Términos y condiciones». Deja vacío lo que no quieras publicar.</p>
       <form id="form-negocio" class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
         <label class="block sm:col-span-2">
           <span class="etiqueta-campo">Dirección</span>
@@ -163,14 +164,26 @@
           <span class="etiqueta-campo">Correo</span>
           <input name="correo" type="email" maxlength="254" class="campo">
         </label>
-        <label class="block">
-          <span class="etiqueta-campo">Nombre del vendedor</span>
-          <input name="vendedor_nombre" maxlength="200" class="campo">
+        <!-- Datos del vendedor (RF-24 CA6): se habilitan al poder leerlos con el token. -->
+        <p id="aviso-vendedor" role="status" class="meta text-sm sm:col-span-2" hidden></p>
+        <label class="block sm:col-span-2">
+          <span class="etiqueta-campo">Tipo de vendedor</span>
+          <select name="vendedor_tipo" class="campo" autocomplete="off" disabled>
+            <option value="natural">Persona natural</option>
+            <option value="empresa">Empresa</option>
+          </select>
         </label>
-        <label class="block">
-          <span class="etiqueta-campo">Identificación (se publica)</span>
-          <input name="vendedor_identificacion" maxlength="200" class="campo">
+        <label class="block sm:col-span-2">
+          <span id="rotulo-vendedor-nombre" class="etiqueta-campo">Nombre completo</span>
+          <input name="vendedor_nombre" maxlength="200" class="campo" autocomplete="off" disabled>
         </label>
+        <div class="sm:col-span-2">
+          <label class="block">
+            <span class="etiqueta-campo">NIT</span>
+            <input name="vendedor_nit" maxlength="20" class="campo" autocomplete="off" aria-describedby="aviso-nit" placeholder="Número-dígito de verificación" disabled>
+          </label>
+          <p id="aviso-nit" class="meta mt-1 text-sm">Se publica en «Términos y condiciones». El de una persona natural normalmente contiene su número de cédula. Puedes dejarlo vacío.</p>
+        </div>
         <label class="block sm:col-span-2">
           <span class="etiqueta-campo">Medios de pago</span>
           <input name="medios_pago" maxlength="200" class="campo">

@@ -42,10 +42,11 @@ cp .env.example .env
 | Variable | Descripción | Por defecto |
 |---|---|---|
 | `WHATSAPP_NUMBER` | Número **inicial** de la tienda en formato internacional sin `+`. Se guarda en la BD en el primer arranque; después se cambia desde `/admin` (sección "Configuración") y la variable ya no tiene efecto. | Sin número: el cliente elige el contacto en WhatsApp hasta que se configure en `/admin`. |
-| `ADMIN_TOKEN` | Token exigido en la cabecera `X-Admin-Token` para crear, editar y eliminar productos y categorías, para cambiar el número de WhatsApp y los datos del negocio para ver los productos inactivos en `/admin` y para ver y gestionar los pedidos. | Sin token: los endpoints de admin quedan abiertos, salvo los de pedidos, que responden 403. |
+| `ADMIN_TOKEN` | Token exigido en la cabecera `X-Admin-Token` para crear, editar y eliminar productos y categorías, para cambiar el número de WhatsApp y los datos del negocio para ver los productos inactivos en `/admin` para ver y gestionar los pedidos y para leer en `/admin` los datos del vendedor (nombre y NIT). | Sin token: los endpoints de admin quedan abiertos, salvo los de pedidos y los de los datos del vendedor (leerlos o cambiarlos), que responden 403; el resto de la configuración se sigue guardando. |
 | `DATABASE_URL` | URL de la base de datos. | `sqlite:///<repo>/acuarios.db` |
 | `MEDIA_DIR` | Carpeta de las fotos subidas desde `/admin` (servidas en `/media`). Una ruta relativa se toma desde la raíz del repo. | `<repo>/media` |
-| `URL_PUBLICA` | Base absoluta de la tienda (p. ej. `https://tienda.example.com`) para la vista previa al compartir `/producto/<id>`. | La URL de la petición (detrás de un proxy, arranca uvicorn con `--proxy-headers`). |
+| `URL_PUBLICA` | Base absoluta de la tienda (p. ej. `https://tienda.example.com`) para la vista previa al compartir `/producto/<id>`, las URL canónicas, los datos para buscadores, `robots.txt` y el sitemap. En producción conviene definirla. | La URL de la petición (detrás de un proxy, arranca uvicorn con `--proxy-headers` y declara el proxy en `FORWARDED_ALLOW_IPS`, o las URL salen con `http://`). |
+| `FORWARDED_ALLOW_IPS` | La lee uvicorn: IP o redes CIDR de los proxies de los que se acepta `X-Forwarded-For`, para limitar los abusos por la IP real de cada visitante. Detrás de un proxy en otro contenedor, la red de Docker (p. ej. `172.18.0.0/16`). | `127.0.0.1,::1`. Con un proxy sin declarar, los límites por IP quedan desactivados. |
 
 La app no carga `.env` por sí sola; pásalo a uvicorn con `--env-file .env`.
 
@@ -127,6 +128,19 @@ Se ejecuta con Docker Compose y dos servicios (sus archivos de configuración no
 
 - La base de datos SQLite y las fotos subidas se guardan fuera del contenedor, en un volumen (ver [Fotos de productos en Docker](#fotos-de-productos-en-docker)), así que se conservan al reconstruirlo.
 - Al arrancar, la app aplica las migraciones pendientes (`alembic upgrade head`). Antes de actualizar, haz una copia de la BD como indica el [procedimiento en producción](#procedimiento-en-producción).
+
+### IP real de los visitantes
+
+La app limita los pedidos (20 cada 10 minutos) y los intentos fallidos del token (10 cada 15 minutos) por IP. Detrás de `caddy`, el servicio `web` necesita saber de qué red aceptar `X-Forwarded-For`:
+
+```yaml
+services:
+  web:
+    environment:
+      FORWARDED_ALLOW_IPS: 172.18.0.0/16 # la red de Compose de tu servidor
+```
+
+La red se consulta con `docker network inspect <red> --format '{{range .IPAM.Config}}{{.Subnet}}{{end}}'` (los nombres salen en `docker network ls`). Sin la variable, la tienda funciona igual pero sin límites, y el registro muestra el aviso «Límites por IP desactivados».
 
 ### Rutas principales
 

@@ -18,8 +18,6 @@ NEGOCIO = {
     "instagram_url": "https://instagram.com/tienda_ejemplo",
     "maps_url": "https://maps.example.com/?q=tienda+de+ejemplo&zoom=17",
     "correo": "contacto@example.com",
-    "vendedor_nombre": "Persona de Ejemplo",
-    "vendedor_identificacion": "CC 0000000000",
     "medios_pago": "Efectivo y transferencia",
 }
 
@@ -172,7 +170,7 @@ def test_admin_tiene_el_formulario_y_avisa_que_es_publico(client):
     for campo in NEGOCIO:
         assert f'name="{campo}"' in pagina
     aviso = pagina[pagina.index('id="aviso-publico"'):pagina.index('id="form-negocio"')]
-    assert "público" in aviso and "identificación" in aviso and "/api/configuracion" in aviso
+    assert "se publica" in aviso and "NIT" in aviso and "/api/configuracion" in aviso
     assert "negocioGuardado" in admin
 
 

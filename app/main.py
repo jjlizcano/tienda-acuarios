@@ -1,4 +1,5 @@
 import html
+import math
 import re
 import secrets
 from contextlib import asynccontextmanager
@@ -8,6 +9,8 @@ from urllib.parse import quote
 from xml.sax.saxutils import escape as escapar_xml
 
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, Request, UploadFile, status
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, or_, select, update
@@ -21,12 +24,15 @@ from .legal import (
     PIE,
     RUTA_CAMBIOS,
     RUTA_PRIVACIDAD,
+    RUTAS_NOINDEX,
     RUTA_TERMINOS,
     TITULOS,
     VERSION_PRIVACIDAD,
     pagina_legal,
 )
+from .limites import comprobar_token, limitar_pedidos
 from .migraciones import migrar_bd
+from .nit import formatear_nit, normalizar_nit
 from .models import Categoria, Configuracion, Pedido, PedidoItem, Producto, ProductoImagen
 from .pedidos import (
     PENDIENTE,
@@ -50,7 +56,11 @@ from .schemas import (
     ProductoActualizar,
     ProductoCrear,
     ProductoOut,
+    IdBD,
+    VendedorOut,
+    cabe_en_bd,
 )
+from .seo import FAVICON, canonica, json_ld
 from .seed import CLAVE_WHATSAPP, es_placeholder, imagen_placeholder, sembrar_configuracion, sembrar_productos
 
 
@@ -76,19 +86,61 @@ app.mount("/media", StaticFiles(directory=MEDIA_DIR), name="media")
 DB = Annotated[Session, Depends(get_db)]
 
 
-def requiere_admin(x_admin_token: Annotated[str | None, Header()] = None) -> None:
+def _sin_no_finitos(valor):
+    """El 422 repite lo recibido, y JSON no admite inf ni NaN (p. ej. `1e400`): daría 500 (RF-27)."""
+    if isinstance(valor, float) and not math.isfinite(valor):
+        return str(valor)
+    if isinstance(valor, dict):
+        return {clave: _sin_no_finitos(v) for clave, v in valor.items()}
+    if isinstance(valor, (list, tuple)):
+        return [_sin_no_finitos(v) for v in valor]
+    return valor
+
+
+DATOS_QUE_NO_SE_REPITEN = ("vendedor_nombre", "vendedor_nit")
+
+
+def _sin_datos_del_vendedor(error: dict) -> dict:
+    """El 422 repite lo recibido, y ninguna respuesta lleva el NIT ni el nombre (RF-24 CA9)."""
+    if set(error.get("loc", ())) & set(DATOS_QUE_NO_SE_REPITEN):
+        return {clave: valor for clave, valor in error.items() if clave != "input"}
+    if isinstance(recibido := error.get("input"), dict):
+        limpio = {c: v for c, v in recibido.items() if c not in DATOS_QUE_NO_SE_REPITEN}
+        return {**error, "input": limpio}
+    return error
+
+
+@app.exception_handler(RequestValidationError)
+async def error_de_validacion(request: Request, exc: RequestValidationError):
+    return await request_validation_exception_handler(
+        request, RequestValidationError(_sin_no_finitos([_sin_datos_del_vendedor(e) for e in exc.errors()]))
+    )
+
+
+def requiere_admin(request: Request, x_admin_token: Annotated[str | None, Header()] = None) -> None:
     """Protección mínima: solo se activa si la variable ADMIN_TOKEN está definida."""
-    if ADMIN_TOKEN and not secrets.compare_digest(x_admin_token or "", ADMIN_TOKEN):
+    if not ADMIN_TOKEN:
+        return
+    # En bytes: compare_digest no admite texto con caracteres fuera de ASCII.
+    correcto = secrets.compare_digest((x_admin_token or "").encode(), ADMIN_TOKEN.encode())
+    comprobar_token(request, correcto, enviado=bool(x_admin_token))  # RF-27 CA2
+    if not correcto:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Token de administración inválido")
 
 
-def requiere_admin_estricto(x_admin_token: Annotated[str | None, Header()] = None) -> None:
-    """Para datos personales (pedidos, RF-26): sin ADMIN_TOKEN definido no se abre a nadie."""
-    if not ADMIN_TOKEN:
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN, "Para ver los pedidos, define ADMIN_TOKEN en el servidor"
-        )
-    requiere_admin(x_admin_token)
+def _solo_con_token(que: str):
+    """Para datos personales: sin ADMIN_TOKEN definido no se abre a nadie."""
+
+    def dependencia(request: Request, x_admin_token: Annotated[str | None, Header()] = None) -> None:
+        if not ADMIN_TOKEN:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, f"Para ver {que}, define ADMIN_TOKEN en el servidor")
+        requiere_admin(request, x_admin_token)
+
+    return dependencia
+
+
+requiere_admin_estricto = _solo_con_token("los pedidos")  # RF-26
+requiere_admin_vendedor = _solo_con_token("los datos del vendedor")  # RF-24 CA9
 
 
 def formato_cop(valor: int) -> str:
@@ -97,10 +149,6 @@ def formato_cop(valor: int) -> str:
 
 # ---------- Páginas ----------
 
-
-@app.get("/", include_in_schema=False)
-def pagina_tienda() -> FileResponse:
-    return FileResponse(STATIC_DIR / "index.html")
 
 
 @app.get("/admin", include_in_schema=False)
@@ -112,6 +160,7 @@ PAGINA_NO_ENCONTRADO = f"""<!doctype html>
 <html lang="es">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Producto no disponible · Acuaviver</title>
+{FAVICON}
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@700;800&display=swap">
 <link rel="stylesheet" href="/static/css/tokens.css">
 <link rel="stylesheet" href="/static/css/app.css"></head>
@@ -126,18 +175,25 @@ PAGINA_NO_ENCONTRADO = f"""<!doctype html>
 
 
 @app.get(RUTA_CAMBIOS, include_in_schema=False, response_class=HTMLResponse)
-def pagina_cambios(db: DB) -> HTMLResponse:
-    return HTMLResponse(pagina_legal(RUTA_CAMBIOS, leer_configuracion(db)))
+def pagina_cambios(request: Request, db: DB) -> HTMLResponse:
+    return respuesta_legal(RUTA_CAMBIOS, request, db)
 
 
 @app.get(RUTA_PRIVACIDAD, include_in_schema=False, response_class=HTMLResponse)
-def pagina_privacidad(db: DB) -> HTMLResponse:
-    return HTMLResponse(pagina_legal(RUTA_PRIVACIDAD, leer_configuracion(db)))
+def pagina_privacidad(request: Request, db: DB) -> HTMLResponse:
+    return respuesta_legal(RUTA_PRIVACIDAD, request, db)
 
 
 @app.get(RUTA_TERMINOS, include_in_schema=False, response_class=HTMLResponse)
-def pagina_terminos(db: DB) -> HTMLResponse:
-    return HTMLResponse(pagina_legal(RUTA_TERMINOS, leer_configuracion(db)))
+def pagina_terminos(request: Request, db: DB) -> HTMLResponse:
+    return respuesta_legal(RUTA_TERMINOS, request, db)
+
+
+def respuesta_legal(ruta: str, request: Request, db: Session) -> HTMLResponse:
+    html_pagina = pagina_legal(ruta, leer_configuracion(db), leer_vendedor(db), url_absoluta(request, ruta))
+    # Lleva el NIT (RF-25 CA11): fuera de los buscadores. No va en robots.txt, o no leerían el noindex.
+    cabeceras = {"X-Robots-Tag": "noindex"} if ruta in RUTAS_NOINDEX else None
+    return HTMLResponse(html_pagina, headers=cabeceras)
 
 
 def url_absoluta(request: Request, ruta: str) -> str:
@@ -147,9 +203,49 @@ def url_absoluta(request: Request, ruta: str) -> str:
     return f"{base}{ruta}"
 
 
+def plantilla_tienda(etiquetas: list[str], descripcion: str | None = None) -> str:
+    """static/index.html con `etiquetas` en el <head>, en lugar de su <title> genérico.
+
+    Las etiquetas que dependen de la página no se escriben en el HTML: se repetirían en /producto/{id}.
+    """
+    plantilla = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+    if descripcion is not None:
+        plantilla = re.sub(
+            r'<meta name="description"[^>]*>',
+            lambda _: f'<meta name="description" content="{html.escape(descripcion, quote=True)}">',
+            plantilla,
+            count=1,
+        )
+    return re.sub(r"<title>[^<]*</title>", lambda _: "\n  ".join(etiquetas), plantilla, count=1)
+
+
+@app.get("/", include_in_schema=False, response_class=HTMLResponse)
+def pagina_tienda(request: Request) -> HTMLResponse:
+    """La tienda, con la URL canónica y las etiquetas Open Graph de la portada (RF-28)."""
+    plantilla = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+    titulo = re.search(r"<title>([^<]*)</title>", plantilla).group(1)
+    descripcion = re.search(r'<meta name="description" content="([^"]*)">', plantilla).group(1)
+    url = url_absoluta(request, "/")
+    # Sin og:image: no hay una imagen propia de la tienda que anunciar.
+    return HTMLResponse(plantilla_tienda([
+        f"<title>{titulo}</title>",
+        canonica(url),
+        '<meta property="og:type" content="website">',
+        '<meta property="og:site_name" content="Acuaviver">',
+        f'<meta property="og:title" content="{titulo}">',
+        f'<meta property="og:description" content="{descripcion}">',
+        f'<meta property="og:url" content="{html.escape(url, quote=True)}">',
+        '<meta name="twitter:card" content="summary">',
+    ]))
+
+
 @app.get("/producto/{producto_id}", include_in_schema=False, response_class=HTMLResponse)
-def pagina_producto(producto_id: int, request: Request, db: DB) -> HTMLResponse:
-    """La tienda, con etiquetas Open Graph del producto para la vista previa al compartir (RF-13)."""
+def pagina_producto(producto_id: IdBD, request: Request, db: DB) -> HTMLResponse:
+    """La tienda, con etiquetas Open Graph del producto para la vista previa al compartir (RF-13).
+
+    Lleva además la URL canónica y los datos estructurados del producto (RF-28).
+    """
+    caducar_pendientes(db)  # RF-28 CA6: que `availability` cuente el stock devuelto
     producto = db.get(Producto, producto_id)
     if producto is None or not producto.activo:
         return HTMLResponse(PAGINA_NO_ENCONTRADO, status_code=status.HTTP_404_NOT_FOUND)
@@ -161,26 +257,38 @@ def pagina_producto(producto_id: int, request: Request, db: DB) -> HTMLResponse:
     descripcion = f"{producto.descripcion} · {formato_cop(producto.precio)} COP"
     # Sin foto propia no se anuncia imagen: la vista previa no muestra el bloque de placehold.co (RF-16 CA7).
     con_foto = not es_placeholder(producto.imagen_url)
-    imagen = [f'<meta property="og:image" content="{esc(url_absoluta(request, producto.imagen_url))}">'] if con_foto else []
-    meta = "\n  ".join([
+    url = url_absoluta(request, f"/producto/{producto.id}")
+    foto = url_absoluta(request, producto.imagen_url) if con_foto else None
+    imagen = [f'<meta property="og:image" content="{esc(foto)}">'] if foto else []
+    datos = {
+        "@context": "https://schema.org",
+        "@type": "Product",
+        "name": producto.nombre,
+        "description": producto.descripcion,
+        "category": producto.categoria.nombre,
+        "url": url,
+        **({"image": foto} if foto else {}),
+        "offers": {
+            "@type": "Offer",
+            "url": url,
+            "price": producto.precio,
+            "priceCurrency": "COP",
+            "availability": f"https://schema.org/{'InStock' if producto.stock > 0 else 'OutOfStock'}",
+        },
+    }
+    etiquetas = [
         f"<title>{esc(titulo)}</title>",
+        canonica(url),
         '<meta property="og:type" content="product">',
         '<meta property="og:site_name" content="Acuaviver">',
         f'<meta property="og:title" content="{esc(producto.nombre)}">',
         f'<meta property="og:description" content="{esc(descripcion)}">',
         *imagen,
-        f'<meta property="og:url" content="{esc(url_absoluta(request, f"/producto/{producto.id}"))}">',
+        f'<meta property="og:url" content="{esc(url)}">',
         f'<meta name="twitter:card" content="{"summary_large_image" if con_foto else "summary"}">',
-    ])
-    plantilla = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
-    # Reemplaza el <title> y la descripción genéricos de la tienda.
-    plantilla = re.sub(
-        r'<meta name="description"[^>]*>',
-        lambda _: f'<meta name="description" content="{esc(descripcion)}">',
-        plantilla,
-        count=1,
-    )
-    return HTMLResponse(re.sub(r"<title>[^<]*</title>", lambda _: meta, plantilla, count=1))
+        json_ld(datos),
+    ]
+    return HTMLResponse(plantilla_tienda(etiquetas, descripcion))
 
 
 @app.get("/robots.txt", include_in_schema=False, response_class=PlainTextResponse)
@@ -201,9 +309,10 @@ def robots(request: Request) -> PlainTextResponse:
 
 @app.get("/sitemap.xml", include_in_schema=False)
 def sitemap(request: Request, db: DB) -> Response:
-    """La tienda, las páginas legales y el detalle de cada producto activo, con URL absolutas (RF-23)."""
+    """La tienda, las páginas legales indexables y el detalle de cada producto activo, con URL absolutas (RF-23)."""
     ids = db.scalars(select(Producto.id).where(Producto.activo).order_by(Producto.id)).all()
-    rutas = ["/", *TITULOS, *(f"/producto/{producto_id}" for producto_id in ids)]
+    legales = [ruta for ruta in TITULOS if ruta not in RUTAS_NOINDEX]
+    rutas = ["/", *legales, *(f"/producto/{producto_id}" for producto_id in ids)]
     urls = "".join(f"<url><loc>{escapar_xml(url_absoluta(request, ruta))}</loc></url>" for ruta in rutas)
     xml = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
@@ -255,7 +364,7 @@ def crear_categoria(datos: CategoriaIn, db: DB):
     response_model=CategoriaOut,
     dependencies=[Depends(requiere_admin)],
 )
-def renombrar_categoria(categoria_id: int, datos: CategoriaIn, db: DB):
+def renombrar_categoria(categoria_id: IdBD, datos: CategoriaIn, db: DB):
     categoria = obtener_categoria(db, categoria_id)
     exigir_nombre_libre(db, datos.nombre, excepto_id=categoria_id)
     categoria.nombre = datos.nombre
@@ -268,7 +377,7 @@ def renombrar_categoria(categoria_id: int, datos: CategoriaIn, db: DB):
     status_code=status.HTTP_204_NO_CONTENT,
     dependencies=[Depends(requiere_admin)],
 )
-def eliminar_categoria(categoria_id: int, db: DB) -> None:
+def eliminar_categoria(categoria_id: IdBD, db: DB) -> None:
     """Solo si no tiene productos, ni activos ni inactivos (los inactivos se pueden reactivar)."""
     categoria = obtener_categoria(db, categoria_id)
     total = db.scalar(
@@ -286,6 +395,7 @@ def eliminar_categoria(categoria_id: int, db: DB) -> None:
 
 @app.get("/api/productos", response_model=list[ProductoOut])
 def listar_productos(
+    request: Request,
     db: DB,
     categoria: str | None = None,
     q: Annotated[str | None, Query(max_length=100)] = None,
@@ -303,7 +413,7 @@ def listar_productos(
         .order_by(Categoria.nombre, Producto.nombre)
     )
     if incluir_inactivos:
-        requiere_admin(x_admin_token)
+        requiere_admin(request, x_admin_token)
     else:
         consulta = consulta.where(Producto.activo)
     if categoria:
@@ -321,7 +431,7 @@ def listar_productos(
 
 
 @app.get("/api/productos/{producto_id}", response_model=ProductoOut)
-def obtener_producto(producto_id: int, db: DB):
+def obtener_producto(producto_id: IdBD, db: DB):
     """Detalle público (RF-13): los productos inactivos no existen para la tienda."""
     caducar_pendientes(db)
     producto = db.get(Producto, producto_id)
@@ -364,7 +474,7 @@ def crear_producto(datos: ProductoCrear, db: DB):
     response_model=ProductoOut,
     dependencies=[Depends(requiere_admin)],
 )
-def actualizar_producto(producto_id: int, cambios: ProductoActualizar, db: DB):
+def actualizar_producto(producto_id: IdBD, cambios: ProductoActualizar, db: DB):
     caducar_pendientes(db)  # antes de fijar un stock nuevo, para no sumarle después lo caducado
     producto = db.get(Producto, producto_id)
     if producto is None:
@@ -467,7 +577,7 @@ def guardar_webp(producto_id: int, webp: bytes) -> str:
     response_model=ProductoOut,
     dependencies=[Depends(requiere_admin)],
 )
-def subir_imagen_producto(producto_id: int, db: DB, archivo: Annotated[UploadFile, File()]):
+def subir_imagen_producto(producto_id: IdBD, db: DB, archivo: Annotated[UploadFile, File()]):
     """Sube la foto del producto (RF-12): se valida, se reduce a 1200 px y se guarda como WebP."""
     producto = db.get(Producto, producto_id)
     if producto is None:
@@ -493,7 +603,7 @@ def subir_imagen_producto(producto_id: int, db: DB, archivo: Annotated[UploadFil
     dependencies=[Depends(requiere_admin)],
 )
 def agregar_imagenes_producto(
-    producto_id: int, db: DB, archivos: Annotated[list[UploadFile], File()]
+    producto_id: IdBD, db: DB, archivos: Annotated[list[UploadFile], File()]
 ):
     """Añade varias fotos al final de la galería (RF-18 CA4): o se guardan todas o ninguna."""
     producto = db.get(Producto, producto_id)
@@ -527,7 +637,7 @@ def agregar_imagenes_producto(
     response_model=ProductoOut,
     dependencies=[Depends(requiere_admin)],
 )
-def reordenar_imagenes_producto(producto_id: int, datos: OrdenImagenes, db: DB):
+def reordenar_imagenes_producto(producto_id: IdBD, datos: OrdenImagenes, db: DB):
     """Cambia el orden de la galería (RF-19); la primera foto pasa a ser la principal.
 
     La lista tiene que traer cada foto del producto una sola vez: si no, 422 sin cambiar nada.
@@ -558,7 +668,7 @@ def reordenar_imagenes_producto(producto_id: int, datos: OrdenImagenes, db: DB):
     status_code=status.HTTP_204_NO_CONTENT,
     dependencies=[Depends(requiere_admin)],
 )
-def eliminar_imagen_producto(producto_id: int, imagen_id: int, db: DB) -> None:
+def eliminar_imagen_producto(producto_id: IdBD, imagen_id: IdBD, db: DB) -> None:
     """Quita una foto de la galería (RF-18 CA4); si era la principal, pasa la siguiente."""
     producto = db.get(Producto, producto_id)
     if producto is None:
@@ -578,7 +688,7 @@ def eliminar_imagen_producto(producto_id: int, imagen_id: int, db: DB) -> None:
     status_code=status.HTTP_204_NO_CONTENT,
     dependencies=[Depends(requiere_admin)],
 )
-def eliminar_producto(producto_id: int, db: DB) -> None:
+def eliminar_producto(producto_id: IdBD, db: DB) -> None:
     """Borrado lógico: el producto deja de verse en la tienda, pero los pedidos lo conservan.
 
     Se reactiva con `PATCH /api/productos/{id}` y `{"activo": true}`.
@@ -601,7 +711,7 @@ PRODUCTO_CON_PEDIDOS = (
     status_code=status.HTTP_204_NO_CONTENT,
     dependencies=[Depends(requiere_admin)],
 )
-def eliminar_producto_definitivo(producto_id: int, db: DB) -> None:
+def eliminar_producto_definitivo(producto_id: IdBD, db: DB) -> None:
     """Borra la fila, la galería y sus archivos (RF-20). Es irreversible.
 
     Da 409 si el producto sigue activo o si tiene pedidos, porque sus líneas apuntan a él.
@@ -640,9 +750,43 @@ def numero_whatsapp(db: Session) -> str:
     return ajuste.valor if ajuste else ""
 
 
+def ajustes_guardados(db: Session) -> dict[str, str]:
+    return {a.clave: a.valor for a in db.scalars(select(Configuracion))}
+
+
 def leer_configuracion(db: Session) -> ConfiguracionOut:
-    guardados = {a.clave: a.valor for a in db.scalars(select(Configuracion))}
+    guardados = ajustes_guardados(db)
     return ConfiguracionOut(**{c: guardados.get(c, "") for c in ConfiguracionOut.model_fields})
+
+
+def leer_vendedor(db: Session) -> VendedorOut:
+    guardados = ajustes_guardados(db)
+    return VendedorOut(
+        vendedor_tipo=guardados.get("vendedor_tipo") or "natural",
+        vendedor_nombre=guardados.get("vendedor_nombre", ""),
+        vendedor_nit=formatear_nit(guardados.get("vendedor_nit", "")),
+    )
+
+
+def validar_nit(db: Session, cambios: dict[str, str]) -> None:
+    """Deja el NIT normalizado en `cambios`, o responde 422 (RF-24 CA8).
+
+    Se valida contra el tipo que quedará guardado; si solo cambia el tipo, contra el NIT ya guardado.
+    """
+    if "vendedor_nit" not in cambios and "vendedor_tipo" not in cambios:
+        return
+    guardados = ajustes_guardados(db)
+    nit = cambios.get("vendedor_nit", guardados.get("vendedor_nit", ""))
+    if not nit:  # vacío: se permite siempre y borra el dato
+        return
+    try:
+        normalizado = normalizar_nit(nit, cambios.get("vendedor_tipo") or guardados.get("vendedor_tipo") or "natural")
+    except ValueError as err:
+        # HTTPException y no un error de Pydantic, que repetiría lo recibido en la respuesta.
+        detalle = str(err) if "vendedor_nit" in cambios else f"Corrige o borra el NIT guardado. {err}"
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detalle) from None
+    if "vendedor_nit" in cambios:
+        cambios["vendedor_nit"] = normalizado
 
 
 @app.get("/api/configuracion", response_model=ConfiguracionOut)
@@ -651,14 +795,33 @@ def obtener_configuracion(db: DB):
     return leer_configuracion(db)
 
 
+@app.get(
+    "/api/configuracion/vendedor",
+    response_model=VendedorOut,
+    dependencies=[Depends(requiere_admin_vendedor)],
+)
+def obtener_vendedor(db: DB):
+    return leer_vendedor(db)
+
+
 @app.patch(
     "/api/configuracion",
     response_model=ConfiguracionOut,
     dependencies=[Depends(requiere_admin)],
 )
 def actualizar_configuracion(datos: ConfiguracionActualizar, db: DB):
-    """Cambia solo lo enviado y se aplica de inmediato, sin reiniciar."""
-    for clave, valor in datos.model_dump(exclude_unset=True).items():
+    """Cambia solo lo enviado y se aplica de inmediato, sin reiniciar.
+
+    La respuesta es la pública: nunca lleva los datos del vendedor (RF-24 CA9).
+    """
+    cambios = datos.model_dump(exclude_unset=True)
+    # RF-24 CA9: sin ADMIN_TOKEN el PATCH es abierto, y nadie anónimo escribe quién vende.
+    if not ADMIN_TOKEN and any(clave.startswith("vendedor_") for clave in cambios):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, "Para cambiar los datos del vendedor, define ADMIN_TOKEN en el servidor"
+        )
+    validar_nit(db, cambios)  # antes de escribir nada
+    for clave, valor in cambios.items():
         ajuste = db.get(Configuracion, clave)
         if ajuste is None:
             db.add(Configuracion(clave=clave, valor=valor))
@@ -689,7 +852,12 @@ def url_whatsapp(pedido: Pedido, numero: str) -> str:
     return f"https://wa.me/{numero}?text={quote(chr(10).join(lineas))}"
 
 
-@app.post("/api/pedidos", response_model=PedidoOut, status_code=status.HTTP_201_CREATED)
+@app.post(
+    "/api/pedidos",
+    response_model=PedidoOut,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(limitar_pedidos)],  # RF-27 CA1
+)
 def crear_pedido(datos: PedidoIn, db: DB):
     caducar_pendientes(db)  # antes de comprobar el stock
     # Agrupa líneas repetidas del mismo producto.
@@ -698,7 +866,7 @@ def crear_pedido(datos: PedidoIn, db: DB):
         cantidades[item.producto_id] = cantidades.get(item.producto_id, 0) + item.cantidad
 
     productos = {
-        p.id: p for p in db.scalars(select(Producto).where(Producto.id.in_(cantidades)))
+        p.id: p for p in db.scalars(select(Producto).where(Producto.id.in_([i for i in cantidades if cabe_en_bd(i)])))
     }
     if faltantes := sorted(set(cantidades) - productos.keys()):
         raise HTTPException(
@@ -796,7 +964,7 @@ def listar_pedidos(db: DB):
     response_model=PedidoDetalleOut,
     dependencies=[Depends(requiere_admin_estricto)],
 )
-def obtener_pedido(pedido_id: int, db: DB):
+def obtener_pedido(pedido_id: IdBD, db: DB):
     caducar_pendientes(db)
     return pedido_out(obtener_pedido_o_404(db, pedido_id), PedidoDetalleOut)
 
@@ -806,7 +974,7 @@ def obtener_pedido(pedido_id: int, db: DB):
     response_model=PedidoDetalleOut,
     dependencies=[Depends(requiere_admin_estricto)],
 )
-def cambiar_estado_pedido(pedido_id: int, datos: CambioEstadoIn, db: DB):
+def cambiar_estado_pedido(pedido_id: IdBD, datos: CambioEstadoIn, db: DB):
     caducar_pendientes(db)  # un pendiente vencido ya no se cancela: caducó y devolvió su stock
     obtener_pedido_o_404(db, pedido_id)
     try:
