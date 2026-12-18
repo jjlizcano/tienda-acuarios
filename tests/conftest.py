@@ -15,6 +15,7 @@ import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app.database import Base, engine  # noqa: E402
+from app.limites import PEDIDOS, TOKEN_FALLIDO  # noqa: E402
 from app.main import app  # noqa: E402
 
 
@@ -35,5 +36,7 @@ def bd_vacia() -> None:
 def client():
     """Cliente con la BD recién creada y sembrada (el lifespan aplica las migraciones y la precarga)."""
     vaciar_bd()
+    PEDIDOS.vaciar()  # los límites viven en memoria (RF-27): cada test empieza sin historial
+    TOKEN_FALLIDO.vaciar()
     with TestClient(app) as c:
         yield c
