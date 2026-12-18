@@ -4,7 +4,7 @@ Estado: `[x]` implementado y verificado · `[ ]` pendiente o en curso · `~~tach
 
 Reglas (ver `AGENTS.md`, sección "Requerimientos"): todo requerimiento nuevo se registra aquí como `[ ]` con criterios de aceptación (CA) verificables **antes** de escribir código; se marca `[x]` solo cuando todos sus criterios tienen test o verificación y la suite está en verde, en el mismo PR. Los IDs no se reutilizan.
 
-Tests: `tests/test_api.py`, `tests/test_inventario.py` (fija el comportamiento existente al hacer el inventario), `tests/test_eliminar_producto.py` (RF-10 y RF-20), `tests/test_categorias.py`, `tests/test_fotos.py`, `tests/test_detalle.py`, `tests/test_configuracion.py`, `tests/test_diseno.py` y `tests/test_migraciones.py`.
+Tests: `tests/test_api.py`, `tests/test_inventario.py` (fija el comportamiento existente al hacer el inventario), `tests/test_eliminar_producto.py` (RF-10 y RF-20), `tests/test_categorias.py`, `tests/test_fotos.py`, `tests/test_detalle.py`, `tests/test_configuracion.py`, `tests/test_diseno.py`, `tests/test_migraciones.py` y `tests/test_seo.py`.
 
 Verificación en navegador: los criterios de interfaz se recorrieron en el navegador de Orca con la app en una BD temporal y `ADMIN_TOKEN` definido. El detalle está en el PR de RF-11 (`feat/categorias`), que cubre RF-9, RF-10 CA7 (antes de quitar su confirmación) y RF-11 CA10, en el de RF-12/RF-13 (`feat/fotos-y-detalle`), en el de RF-14 (`feat/config-whatsapp`), en el de RF-15 (`feat/rediseno-ui`) en el de RF-16 (`ui-redesign`), en el de RF-17 (`feat/fotos-avif`), en el de RF-18 (`more-photos`) y en el de RF-19 (`drag-drop-photos`).
 
@@ -181,6 +181,11 @@ Verificación en navegador: los criterios de interfaz se recorrieron en el naveg
   - CA9: subir, quitar o reordenar fotos no borra lo escrito sin guardar ni lo editado en la tabla. *(`test_rf22_dialogo_de_edicion`; en el navegador: subir, quitar y reordenar a 1366 px, y subir y reordenar a 390 px, con texto sin guardar y otra fila editada)*
   - CA10: cerrar (X, Escape o fondo) con cambios sin guardar pide confirmación. *(`test_rf22_dialogo_de_edicion`; en el navegador: X, Escape dos veces seguidas y clic en el fondo, cancelando la confirmación, dejan el diálogo abierto con lo escrito; aceptarla lo cierra)*
   - CA11: el `PATCH` envía solo los campos modificados. *(`test_rf22_dialogo_de_edicion`, `test_rf22_editar_nombre_y_descripcion_conserva_stock_y_fotos`; en el navegador: con un pedido creado con el diálogo abierto, cambiar solo el nombre envió `{"nombre": …}` y el stock descontado se mantuvo. **No verificado en un celular real, en Safari o Firefox ni con un lector de pantalla**)*
+
+- [x] **RF-23 · robots.txt y sitemap.xml para los buscadores** — para que Google encuentre la tienda y sus productos y se pueda enviar el sitemap en Search Console. Sin cambios en la BD. *(tests en `tests/test_seo.py`)*
+  - CA1: `GET /robots.txt` → 200 `text/plain` con `User-agent: *`, `Allow: /`, `Disallow: /admin` y `Sitemap: <base>/sitemap.xml`. No bloquea `/api/`, porque el catálogo se pinta con JS desde la API. *(`test_robots_permite_la_tienda_bloquea_admin_y_apunta_al_sitemap`)*
+  - CA2: `GET /sitemap.xml` → 200 `application/xml`, un `urlset` del protocolo sitemaps.org con `<base>/` y `<base>/producto/{id}` de cada producto activo, en orden de id. Los inactivos no aparecen. *(`test_sitemap_lista_la_tienda_y_los_productos_activos`, `test_sitemap_no_incluye_productos_inactivos`)*
+  - CA3: `<base>` es `URL_PUBLICA` si está definida y, si no, la URL de la petición, igual que en las etiquetas Open Graph de RF-13. *(`test_sin_url_publica_robots_y_sitemap_usan_la_url_de_la_peticion` y los anteriores)*
 
 ## Pendientes
 
