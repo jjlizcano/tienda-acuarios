@@ -8,6 +8,7 @@ Los datos del vendedor salen de la configuración (RF-24): aquí no se escribe n
 from html import escape
 
 from .schemas import ConfiguracionOut
+from .seo import FAVICON, canonica
 
 # Versión de la política de datos y de su autorización; se guarda en cada pedido (RF-25 CA6).
 # Súbela cuando cambie el texto de la política o el de la casilla del carrito.
@@ -244,12 +245,14 @@ def _terminos(c: ConfiguracionOut) -> str:
 _CUERPOS = {RUTA_CAMBIOS: _cambios, RUTA_PRIVACIDAD: _privacidad, RUTA_TERMINOS: _terminos}
 
 
-def pagina_legal(ruta: str, config: ConfiguracionOut) -> str:
+def pagina_legal(ruta: str, config: ConfiguracionOut, url: str) -> str:
     titulo = TITULOS[ruta]
     return f"""<!doctype html>
 <html lang="es">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{titulo} · Acuaviver</title>
+{canonica(url)}
+{FAVICON}
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@700;800&display=swap">
 <link rel="stylesheet" href="/static/css/tokens.css">
 <link rel="stylesheet" href="/static/css/app.css"></head>
