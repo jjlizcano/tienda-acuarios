@@ -28,15 +28,25 @@ from .legal import (
 )
 from .migraciones import migrar_bd
 from .models import Categoria, Configuracion, Pedido, PedidoItem, Producto, ProductoImagen
+from .pedidos import (
+    PENDIENTE,
+    PLAZO_PENDIENTE,
+    CambioNoPermitido,
+    cambiar_estado,
+    caducar_pendientes,
+)
 from .schemas import (
+    CambioEstadoIn,
     CategoriaIn,
     CategoriaOut,
     ConfiguracionActualizar,
     ConfiguracionOut,
     OrdenImagenes,
     PedidoIn,
+    PedidoDetalleOut,
     PedidoItemOut,
     PedidoOut,
+    PedidoResumenOut,
     ProductoActualizar,
     ProductoCrear,
     ProductoOut,
@@ -70,6 +80,15 @@ def requiere_admin(x_admin_token: Annotated[str | None, Header()] = None) -> Non
     """Protección mínima: solo se activa si la variable ADMIN_TOKEN está definida."""
     if ADMIN_TOKEN and not secrets.compare_digest(x_admin_token or "", ADMIN_TOKEN):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Token de administración inválido")
+
+
+def requiere_admin_estricto(x_admin_token: Annotated[str | None, Header()] = None) -> None:
+    """Para datos personales (pedidos, RF-26): sin ADMIN_TOKEN definido no se abre a nadie."""
+    if not ADMIN_TOKEN:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, "Para ver los pedidos, define ADMIN_TOKEN en el servidor"
+        )
+    requiere_admin(x_admin_token)
 
 
 def formato_cop(valor: int) -> str:
@@ -277,6 +296,7 @@ def listar_productos(
 
     `categoria` filtra por el nombre de la categoría.
     """
+    caducar_pendientes(db)  # RF-26: el stock que se muestra ya incluye lo devuelto
     consulta = (
         select(Producto)
         .join(Producto.categoria)
@@ -303,6 +323,7 @@ def listar_productos(
 @app.get("/api/productos/{producto_id}", response_model=ProductoOut)
 def obtener_producto(producto_id: int, db: DB):
     """Detalle público (RF-13): los productos inactivos no existen para la tienda."""
+    caducar_pendientes(db)
     producto = db.get(Producto, producto_id)
     if producto is None or not producto.activo:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Producto no encontrado")
@@ -344,6 +365,7 @@ def crear_producto(datos: ProductoCrear, db: DB):
     dependencies=[Depends(requiere_admin)],
 )
 def actualizar_producto(producto_id: int, cambios: ProductoActualizar, db: DB):
+    caducar_pendientes(db)  # antes de fijar un stock nuevo, para no sumarle después lo caducado
     producto = db.get(Producto, producto_id)
     if producto is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Producto no encontrado")
@@ -669,6 +691,7 @@ def url_whatsapp(pedido: Pedido, numero: str) -> str:
 
 @app.post("/api/pedidos", response_model=PedidoOut, status_code=status.HTTP_201_CREATED)
 def crear_pedido(datos: PedidoIn, db: DB):
+    caducar_pendientes(db)  # antes de comprobar el stock
     # Agrupa líneas repetidas del mismo producto.
     cantidades: dict[int, int] = {}
     for item in datos.items:
@@ -691,6 +714,7 @@ def crear_pedido(datos: PedidoIn, db: DB):
         cliente=datos.cliente,
         telefono=datos.telefono,
         total=0,
+        estado=PENDIENTE,
         # La autorización ya la validó PedidoIn; se guarda cuándo y sobre qué texto (RF-25 CA6).
         autorizacion_en=datetime.now(UTC),
         autorizacion_version=VERSION_PRIVACIDAD,
@@ -737,3 +761,56 @@ def crear_pedido(datos: PedidoIn, db: DB):
         creado_en=pedido.creado_en,
         whatsapp_url=url_whatsapp(pedido, numero_whatsapp(db)),
     )
+
+
+# ---------- Gestión de pedidos (RF-26) ----------
+
+
+def pedido_out(pedido: Pedido, modelo: type[PedidoResumenOut]) -> PedidoResumenOut:
+    salida = modelo.model_validate(pedido, from_attributes=True)
+    if pedido.estado == PENDIENTE:
+        salida.caduca_en = salida.creado_en + PLAZO_PENDIENTE
+    return salida
+
+
+def obtener_pedido_o_404(db: Session, pedido_id: int) -> Pedido:
+    pedido = db.get(Pedido, pedido_id, populate_existing=True)
+    if pedido is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Pedido no encontrado")
+    return pedido
+
+
+@app.get(
+    "/api/pedidos",
+    response_model=list[PedidoResumenOut],
+    dependencies=[Depends(requiere_admin_estricto)],
+)
+def listar_pedidos(db: DB):
+    caducar_pendientes(db)
+    pedidos = db.scalars(select(Pedido).order_by(Pedido.creado_en.desc(), Pedido.id.desc()))
+    return [pedido_out(p, PedidoResumenOut) for p in pedidos]
+
+
+@app.get(
+    "/api/pedidos/{pedido_id}",
+    response_model=PedidoDetalleOut,
+    dependencies=[Depends(requiere_admin_estricto)],
+)
+def obtener_pedido(pedido_id: int, db: DB):
+    caducar_pendientes(db)
+    return pedido_out(obtener_pedido_o_404(db, pedido_id), PedidoDetalleOut)
+
+
+@app.patch(
+    "/api/pedidos/{pedido_id}",
+    response_model=PedidoDetalleOut,
+    dependencies=[Depends(requiere_admin_estricto)],
+)
+def cambiar_estado_pedido(pedido_id: int, datos: CambioEstadoIn, db: DB):
+    caducar_pendientes(db)  # un pendiente vencido ya no se cancela: caducó y devolvió su stock
+    obtener_pedido_o_404(db, pedido_id)
+    try:
+        cambiar_estado(db, pedido_id, datos.estado)
+    except CambioNoPermitido as err:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(err)) from None
+    return pedido_out(obtener_pedido_o_404(db, pedido_id), PedidoDetalleOut)

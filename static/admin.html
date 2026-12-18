@@ -32,6 +32,7 @@
   <main class="mx-auto max-w-6xl px-4 pb-12 pt-2 sm:px-6">
     <div class="pestanas mb-6" role="tablist" aria-label="Secciones de administración">
       <button type="button" role="tab" id="pestana-inventario" class="pestana" data-pestana="panel-inventario" aria-controls="panel-inventario" aria-selected="true">Inventario</button>
+      <button type="button" role="tab" id="pestana-pedidos" class="pestana" data-pestana="panel-pedidos" aria-controls="panel-pedidos" aria-selected="false" tabindex="-1">Pedidos</button>
       <button type="button" role="tab" id="pestana-nuevo" class="pestana" data-pestana="panel-nuevo" aria-controls="panel-nuevo" aria-selected="false" tabindex="-1">Nuevo producto</button>
       <button type="button" role="tab" id="pestana-categorias" class="pestana" data-pestana="panel-categorias" aria-controls="panel-categorias" aria-selected="false" tabindex="-1">Categorías</button>
       <button type="button" role="tab" id="pestana-configuracion" class="pestana" data-pestana="panel-configuracion" aria-controls="panel-configuracion" aria-selected="false" tabindex="-1">Configuración</button>
@@ -57,6 +58,14 @@
           </table>
         </div>
       </div>
+    </section>
+
+    <!-- Pedidos (RF-26) -->
+    <section id="panel-pedidos" role="tabpanel" aria-labelledby="pestana-pedidos" class="panel max-w-3xl p-5 sm:p-6" hidden>
+      <h2 class="text-lg font-bold">Pedidos</h2>
+      <p class="meta mb-4 mt-1 text-sm">Un pedido pendiente caduca a las 12 horas y su stock vuelve al inventario. Confírmalo cuando quien compra te lo confirme.</p>
+      <p id="aviso-pedidos" role="status" class="meta text-sm"></p>
+      <ul id="lista-pedidos" class="lista"></ul>
     </section>
 
     <!-- Nuevo producto -->
@@ -217,6 +226,21 @@
     </div>
     <!-- Fuera del contenido que se repinta, para que el lector de pantalla no pierda el aviso (RF-19 CA5). -->
     <p data-anuncio-orden class="sr-only" aria-live="polite"></p>
+  </dialog>
+
+  <!-- Detalle de un pedido (RF-26): comparte la maquetación del diálogo de edición. -->
+  <dialog id="dialogo-pedido" class="dialogo dialogo-fotos" aria-labelledby="dialogo-pedido-titulo">
+    <div class="separado-abajo flex items-center justify-between gap-3 px-5 py-4">
+      <h2 id="dialogo-pedido-titulo" class="min-w-0 wrap-anywhere text-lg font-bold"></h2>
+      <button type="button" data-cerrar-pedido aria-label="Cerrar" class="btn-icono">
+        <svg class="size-5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z"/></svg>
+      </button>
+    </div>
+    <div id="detalle-pedido" class="cuerpo-dialogo px-5 py-4"></div>
+    <div class="separado px-5 py-4">
+      <p id="error-pedido-admin" role="alert" class="aviso-error mb-3 wrap-anywhere p-3 text-sm" hidden></p>
+      <div id="acciones-pedido" class="flex flex-wrap justify-end gap-3"></div>
+    </div>
   </dialog>
 
   <!-- Confirmación de la eliminación definitiva (RF-20 CA6). El foco empieza en "Cancelar". -->

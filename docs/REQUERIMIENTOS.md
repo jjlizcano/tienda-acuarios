@@ -4,7 +4,7 @@ Estado: `[x]` implementado y verificado · `[ ]` pendiente o en curso · `~~tach
 
 Reglas (ver `AGENTS.md`, sección "Requerimientos"): todo requerimiento nuevo se registra aquí como `[ ]` con criterios de aceptación (CA) verificables **antes** de escribir código; se marca `[x]` solo cuando todos sus criterios tienen test o verificación y la suite está en verde, en el mismo PR. Los IDs no se reutilizan.
 
-Tests: `tests/test_api.py`, `tests/test_inventario.py` (fija el comportamiento existente al hacer el inventario), `tests/test_eliminar_producto.py` (RF-10 y RF-20), `tests/test_categorias.py`, `tests/test_fotos.py`, `tests/test_detalle.py`, `tests/test_configuracion.py`, `tests/test_diseno.py`, `tests/test_migraciones.py`, `tests/test_seo.py` y `tests/test_negocio.py`.
+Tests: `tests/test_api.py`, `tests/test_inventario.py` (fija el comportamiento existente al hacer el inventario), `tests/test_eliminar_producto.py` (RF-10 y RF-20), `tests/test_categorias.py`, `tests/test_fotos.py`, `tests/test_detalle.py`, `tests/test_configuracion.py`, `tests/test_diseno.py`, `tests/test_migraciones.py`, `tests/test_seo.py`, `tests/test_negocio.py`, `tests/test_legal.py` y `tests/test_pedidos.py`.
 
 Verificación en navegador: los criterios de interfaz se recorrieron en el navegador de Orca con la app en una BD temporal y `ADMIN_TOKEN` definido. El detalle está en el PR de RF-11 (`feat/categorias`), que cubre RF-9, RF-10 CA7 (antes de quitar su confirmación) y RF-11 CA10, en el de RF-12/RF-13 (`feat/fotos-y-detalle`), en el de RF-14 (`feat/config-whatsapp`), en el de RF-15 (`feat/rediseno-ui`) en el de RF-16 (`ui-redesign`), en el de RF-17 (`feat/fotos-avif`), en el de RF-18 (`more-photos`) y en el de RF-19 (`drag-drop-photos`).
 
@@ -31,10 +31,10 @@ Verificación en navegador: los criterios de interfaz se recorrieron en el naveg
 
 - [x] **RF-5 · Protección opcional de los endpoints de admin**
   - CA1: con `ADMIN_TOKEN` definido, `POST`/`PATCH /api/productos` sin cabecera `X-Admin-Token` o con un token incorrecto → 401; con el token correcto funcionan. *(`test_admin_exige_token_si_esta_configurado`)*
-  - CA2: sin `ADMIN_TOKEN`, los endpoints de admin quedan abiertos. *(cubierto por todos los tests de RF-3 y RF-4)*
+  - CA2: sin `ADMIN_TOKEN`, los endpoints de admin quedan abiertos, salvo los de pedidos, que responden 403 *(modificado por RF-26 CA2)*. *(cubierto por todos los tests de RF-3 y RF-4)*
 
 - [x] **RF-6 · Crear pedido**
-  - CA1: `POST /api/pedidos` válido → 201 con id, líneas y total, y descuenta el stock. *(`test_crear_pedido_valido_descuenta_stock`)*
+  - CA1: `POST /api/pedidos` válido → 201 con id, líneas y total, y descuenta el stock; el pedido queda `pendiente` y el stock se devuelve si caduca o se cancela *(modificado por RF-26 CA3 y CA4)*. *(`test_crear_pedido_valido_descuenta_stock`)*
   - CA2: los precios salen de la BD; un precio enviado por el cliente se ignora. *(`test_pedido_ignora_precio_enviado_por_el_cliente`)*
   - CA3: líneas repetidas del mismo producto se fusionan en una. *(`test_pedido_fusiona_lineas_repetidas`)*
   - CA4: si alguna línea no tiene stock suficiente → 400 "Stock insuficiente" y no se descuenta nada (todo o nada). *(`test_rechaza_pedido_sin_stock_suficiente`)*
@@ -119,7 +119,7 @@ Verificación en navegador: los criterios de interfaz se recorrieron en el naveg
   - CA2: se aplican la paleta (fondo `#F8FAFC`, superficies `#FFFFFF` con borde `#E2E8F0`, texto `#0F172A` y `#475569`, disponible `#0F766E`, agotado/eliminar `#B91C1C`), un único color de acento (`#0369A1`, hover `#075985`) y las fuentes Plus Jakarta Sans e Inter, sin degradados ni brillos; precios, cantidades y totales usan `tabular-nums`. ~~Los emojis quedan solo en los chips de categoría (RF-11 CA10);~~ No queda ningún emoji en la interfaz, tampoco en los chips *(modificado por RF-16 CA3)*; se quitan los decorativos (logo, carrito vacío y 404). *(`test_paleta_tipografia_y_cifras_tabulares`, `test_sin_emojis_decorativos_ni_colores_del_tema_anterior`)*
   - CA3: la tienda tiene un header de una sola fila, una barra de categorías y el grid de productos sin hero, con 4 columnas en escritorio, 2 en tablet y móvil, e imágenes ~~4:3 (`object-fit: cover`)~~ 1:1 con `object-fit: contain` *(modificado por RF-16 CA1)*. *(`test_tienda_sin_hero_con_grid_y_fotos_cuadradas`; en el navegador: 4 columnas en escritorio; a 390 px, 2 columnas, fotos ~~4:3~~ 1:1 *(desde RF-16 CA1)*, header de 64 px y sin desbordamiento horizontal)*
   - CA4: el carrito lateral tiene los controles `-`/`+` alineados y el detalle sigue funcionando como en RF-13. *(`test_tienda_sin_hero_con_grid_y_fotos_cuadradas`, `test_interfaz_de_detalle_en_la_tienda`; en el navegador: carrito con −/+, cierre con X, fondo y Escape; detalle con Atrás, Adelante, X y Escape; pedido con error y pedido correcto)*
-  - CA5: `/admin` se organiza en pestañas (Inventario, Nuevo producto, Categorías, Configuración), con el encabezado de la tabla fijo y las acciones alineadas a la derecha. *(`test_admin_organizado_en_pestanas`; en el navegador: pestañas con clic y flechas, encabezado fijo al desplazar la tabla, guardar fila, subir foto, eliminar y reactivar, CRUD de categorías y número de WhatsApp)*
+  - CA5: `/admin` se organiza en pestañas ~~(Inventario, Nuevo producto, Categorías, Configuración)~~ (Inventario, Pedidos, Nuevo producto, Categorías, Configuración; «Pedidos» desde RF-26) *(modificado por RF-26 CA8)*, con el encabezado de la tabla fijo y las acciones alineadas a la derecha. *(`test_admin_organizado_en_pestanas`; en el navegador: pestañas con clic y flechas, encabezado fijo al desplazar la tabla, guardar fila, subir foto, eliminar y reactivar, CRUD de categorías y número de WhatsApp)*
   - CA6: la página 404 de producto (`app/main.py`) usa el mismo sistema visual. *(`test_pagina_de_producto_no_disponible_usa_el_sistema_visual`)*
   - CA7: sin regresiones: la suite está en verde y los flujos se recorren en el navegador en escritorio y a 390 px. *(`uv run pytest`; recorrido en el navegador de Orca con BD temporal y `ADMIN_TOKEN`, en escritorio y a 390 px)*
 
@@ -207,6 +207,28 @@ Verificación en navegador: los criterios de interfaz se recorrieron en el naveg
   - CA8: «Cambios, devoluciones y garantía» explica el retracto (Ley 1480, art. 47: 5 días hábiles desde la entrega, devolución a costa de quien compra, excepciones de la ley, reembolso en máximo 15 días calendario), la garantía legal (arts. 7, 8, 11 y 16), cómo reclamar (art. 58: respuesta en 15 días hábiles) y enlaza a la SIC. No ofrece cambios ni garantías distintos de los que exige la ley. *(`test_contenido_de_las_paginas_legales`)*
   - CA9: la política de privacidad identifica al responsable y declara: los datos pedidos (nombre y teléfono), la finalidad, quién los ve, los terceros (WhatsApp, Google Fonts, jsDelivr y el proveedor del servidor), la conservación propuesta (6 meses para pedidos no concretados; para ventas, lo que exija la ley), los derechos del titular, cómo ejercerlos y sus plazos (Ley 1581, arts. 8, 14, 15 y 16), la versión y su vigencia. No afirma que haya borrado automático. *(`test_contenido_de_las_paginas_legales`)*
   - CA10: «Términos y condiciones» indica que quien vende es una persona natural, que se puede comprar y recoger en el local (abierto también los festivos) y que el pago de un pedido con envío se hace por Nequi o llave antes de enviarlo; no indica zonas, costos, tiempos ni transportadora. *(`test_contenido_de_las_paginas_legales`)*
+
+- [x] **RF-26 · Ver, confirmar, cancelar y caducar pedidos** — desde `/admin` se consultan los pedidos y se cambia su estado; los pendientes caducan a las 12 horas y devuelven el stock. Migración `0009`. Modifica RF-6: un pedido nuevo queda `pendiente`. *(tests en `tests/test_pedidos.py`)*
+  - CA1: `GET /api/pedidos` → 200 con los pedidos, del más reciente al más antiguo (`id`, `cliente`, `telefono`, `total`, `estado`, `creado_en` y `caduca_en`, en UTC; `caduca_en` solo en los pendientes). `GET /api/pedidos/{id}` añade las líneas y la autorización (RF-25); id inexistente → 404. *(`test_lista_y_detalle_de_pedidos`, `test_pedido_inexistente_da_404`)*
+  - CA2: los pedidos llevan datos personales, así que `GET /api/pedidos`, `GET /api/pedidos/{id}` y `PATCH /api/pedidos/{id}` exigen `X-Admin-Token`: sin él o con uno incorrecto → 401, y **si `ADMIN_TOKEN` no está definido → 403** (a diferencia del resto de la administración, RF-5, no quedan abiertos). *(`test_los_pedidos_exigen_el_token`, `test_sin_admin_token_definido_los_pedidos_no_se_abren`)*
+  - CA3: los estados son `pendiente`, `confirmado`, `entregado`, `cancelado` y `caducado`, más `anterior` (CA7). `PATCH /api/pedidos/{id}` con `{"estado": …}` admite solo estos cambios; cualquier otro → 409 con un mensaje en español, sin cambiar nada. Un valor que no sea `confirmado`, `entregado` o `cancelado` → 422.
+
+    | De | A | Stock |
+    |---|---|---|
+    | pendiente | confirmado | no cambia |
+    | pendiente | cancelado | se devuelve |
+    | pendiente | caducado (automático, CA4) | se devuelve |
+    | confirmado | entregado | no cambia |
+    | confirmado | cancelado | se devuelve |
+    | caducado | confirmado | se vuelve a reservar (CA6) |
+
+    *(`test_cambios_permitidos_y_su_efecto_en_el_stock`, `test_cambios_no_permitidos_dan_409_sin_cambiar_nada`, `test_estado_que_no_se_puede_pedir_da_422`)*
+
+  - CA4: un pedido `pendiente` creado hace 12 horas o más pasa a `caducado`. No hay proceso en segundo plano: se aplica al consultar el catálogo (`GET /api/productos` y `GET /api/productos/{id}`), al crear un pedido (antes de comprobar el stock), al consultar o cambiar pedidos desde `/admin` y antes de editar un producto. Uno con menos de 12 horas no cambia. *(`test_un_pendiente_caduca_al_consultar_y_devuelve_el_stock_una_vez`, `test_el_catalogo_muestra_ya_el_stock_devuelto`, `test_crear_un_pedido_usa_el_stock_de_los_caducados`, `test_el_plazo_es_de_12_horas`, `test_un_confirmado_no_caduca`)*
+  - CA5: cada pedido devuelve su stock **una sola vez**, también si coinciden una cancelación y la caducidad, dos caducidades o dos cancelaciones, en secuencia o a la vez. *(`test_cancelar_un_pendiente_vencido_devuelve_el_stock_una_sola_vez`, `test_a_la_vez_el_stock_se_devuelve_una_sola_vez`, `test_una_cancelacion_entre_la_lectura_y_la_caducidad_no_devuelve_dos_veces`, `test_dos_confirmaciones_a_la_vez_de_un_caducado_reservan_una_sola_vez`)*
+  - CA6: confirmar un pedido `caducado` vuelve a descontar su stock (también de productos ya desactivados). Si alguno no alcanza → 409 que nombra cada producto y sus unidades disponibles; no se descuenta nada y el pedido sigue `caducado`. *(`test_confirmar_un_caducado_sin_stock_da_409_y_no_descuenta_nada`, `test_confirmar_un_caducado_reserva_tambien_productos_desactivados`)*
+  - CA7: la migración `0009` deja **todos los pedidos ya existentes** en `anterior`, sin importar su fecha: no caducan, no devuelven stock y no admiten cambios de estado. No se pierde ningún pedido ni línea y el stock no cambia. *(`test_migracion_0009_no_caduca_ni_devuelve_stock_de_los_pedidos_existentes`)*
+  - CA8: `/admin` tiene una pestaña «Pedidos» con la lista (número, cliente, fecha, total y estado) y el detalle (teléfono, líneas, caducidad y autorización), con botones solo para los cambios permitidos. Cancelar pide confirmación. Los errores se muestran en el detalle, el texto de la BD se escapa y cabe a 1366 y 390 px. *(`test_admin_tiene_la_pestana_de_pedidos`, `test_admin_organizado_en_pestanas`; en el navegador de Orca con BD, `MEDIA_DIR` y token temporales y datos ficticios, a 1366 y 390 px: lista, detalle, cancelar (rechazando y aceptando la confirmación), error de stock al confirmar un caducado, confirmar y entregar; lo escrito sin guardar en el inventario se conserva. **No verificado en un celular real, Safari, Firefox ni con lector de pantalla**)*
 
 ## Pendientes
 

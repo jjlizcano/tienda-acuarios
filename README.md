@@ -42,7 +42,7 @@ cp .env.example .env
 | Variable | Descripción | Por defecto |
 |---|---|---|
 | `WHATSAPP_NUMBER` | Número **inicial** de la tienda en formato internacional sin `+`. Se guarda en la BD en el primer arranque; después se cambia desde `/admin` (sección "Configuración") y la variable ya no tiene efecto. | Sin número: el cliente elige el contacto en WhatsApp hasta que se configure en `/admin`. |
-| `ADMIN_TOKEN` | Token exigido en la cabecera `X-Admin-Token` para crear, editar y eliminar productos y categorías, para cambiar el número de WhatsApp y los datos del negocio y para ver los productos inactivos en `/admin`. | Sin token: los endpoints de admin quedan abiertos. |
+| `ADMIN_TOKEN` | Token exigido en la cabecera `X-Admin-Token` para crear, editar y eliminar productos y categorías, para cambiar el número de WhatsApp y los datos del negocio para ver los productos inactivos en `/admin` y para ver y gestionar los pedidos. | Sin token: los endpoints de admin quedan abiertos, salvo los de pedidos, que responden 403. |
 | `DATABASE_URL` | URL de la base de datos. | `sqlite:///<repo>/acuarios.db` |
 | `MEDIA_DIR` | Carpeta de las fotos subidas desde `/admin` (servidas en `/media`). Una ruta relativa se toma desde la raíz del repo. | `<repo>/media` |
 | `URL_PUBLICA` | Base absoluta de la tienda (p. ej. `https://tienda.example.com`) para la vista previa al compartir `/producto/<id>`. | La URL de la petición (detrás de un proxy, arranca uvicorn con `--proxy-headers`). |
@@ -134,7 +134,7 @@ Se ejecuta con Docker Compose y dos servicios (sus archivos de configuración no
 |---|---|---|
 | [`/`](https://acuaviver.kiskasoft.com/) | Catálogo y carrito | Público |
 | `/producto/{id}` | Detalle de un producto | Público |
-| [`/admin`](https://acuaviver.kiskasoft.com/admin) | Panel de administración | La página carga sin token; guardar cambios y ver los productos inactivos exige `ADMIN_TOKEN` |
+| [`/admin`](https://acuaviver.kiskasoft.com/admin) | Panel de administración | La página carga sin token; guardar cambios, ver los productos inactivos y ver los pedidos exige `ADMIN_TOKEN` |
 | [`/docs`](https://acuaviver.kiskasoft.com/docs) | Documentación interactiva de la API | Público |
 
 ## Pruebas

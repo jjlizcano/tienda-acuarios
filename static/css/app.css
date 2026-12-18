@@ -534,7 +534,8 @@
   .pestana:focus-visible { outline-offset: -2px; }
   @media (max-width: 639px) {
     .pestanas { gap: 0; }
-    .pestana { padding-inline: 0.375rem; font-size: var(--texto-xs); }
+    /* Cinco pestañas (RF-26): "Nuevo producto" puede partirse en dos líneas para que quepan todas. */
+    .pestana { padding-inline: 0.25rem; font-size: var(--texto-xs); line-height: 1.2; white-space: normal; }
   }
 
   .tabla-contenedor {
