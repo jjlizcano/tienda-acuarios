@@ -142,7 +142,7 @@ def test_pedido_fusiona_lineas_repetidas(client):
 
     resp = client.post("/api/pedidos", json={
         "cliente": "Ana Pérez",
-        "telefono": "3001234567",
+        "telefono": "3001234567", "autoriza_datos": True,
         "items": [
             {"producto_id": prime["id"], "cantidad": 1},
             {"producto_id": prime["id"], "cantidad": 2},
@@ -159,7 +159,7 @@ def test_pedido_fusiona_lineas_repetidas(client):
 def test_pedido_con_producto_inexistente_da_400(client):
     resp = client.post("/api/pedidos", json={
         "cliente": "Ana Pérez",
-        "telefono": "3001234567",
+        "telefono": "3001234567", "autoriza_datos": True,
         "items": [{"producto_id": 99999, "cantidad": 1}],
     })
 
@@ -169,7 +169,7 @@ def test_pedido_con_producto_inexistente_da_400(client):
 
 def test_pedido_invalido_da_422(client):
     prime = producto_por_nombre(client, "Seachem Prime 250 ml")
-    base = {"cliente": "Ana Pérez", "telefono": "3001234567",
+    base = {"cliente": "Ana Pérez", "telefono": "3001234567", "autoriza_datos": True,
             "items": [{"producto_id": prime["id"], "cantidad": 1}]}
 
     for invalido in (
@@ -186,7 +186,7 @@ def test_pedido_ignora_precio_enviado_por_el_cliente(client):
 
     resp = client.post("/api/pedidos", json={
         "cliente": "Ana Pérez",
-        "telefono": "3001234567",
+        "telefono": "3001234567", "autoriza_datos": True,
         "items": [{"producto_id": prime["id"], "cantidad": 1, "precio": 1}],
     })
 
@@ -200,7 +200,7 @@ def test_mensaje_whatsapp_incluye_cliente_lineas_y_total(client):
     prime = producto_por_nombre(client, "Seachem Prime 250 ml")
     pedido = client.post("/api/pedidos", json={
         "cliente": "Ana Pérez",
-        "telefono": "3001234567",
+        "telefono": "3001234567", "autoriza_datos": True,
         "items": [{"producto_id": prime["id"], "cantidad": 2}],
     }).json()
 
@@ -217,7 +217,7 @@ def test_mensaje_whatsapp_sin_caracteres_de_4_bytes(client):
     prime = producto_por_nombre(client, "Seachem Prime 250 ml")
     pedido = client.post("/api/pedidos", json={
         "cliente": "Ana Pérez",
-        "telefono": "3001234567",
+        "telefono": "3001234567", "autoriza_datos": True,
         "items": [{"producto_id": prime["id"], "cantidad": 1}],
     }).json()
 

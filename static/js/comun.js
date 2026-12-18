@@ -92,17 +92,17 @@ function htmlPie(c) {
   }).join("");
 }
 
+/** Solo rellena los datos del negocio: los enlaces legales del pie son fijos (RF-25 CA2). */
 function pintarPie(pie, config) {
   const html = htmlPie(config);
-  pie.innerHTML = html && `<div class="pie-grupos">${html}</div>`;
-  pie.hidden = !html;
+  pie.querySelector("#pie-datos").innerHTML = html && `<div class="pie-grupos">${html}</div>`;
 }
 
 /** Para las páginas que no necesitan la configuración para nada más. */
 function cargarPie() {
   api("/api/configuracion")
     .then((config) => pintarPie(document.getElementById("pie"), config))
-    .catch(() => {}); // sin configuración, la página queda sin pie
+    .catch(() => {}); // sin configuración, el pie queda solo con los enlaces legales
 }
 
 // ---------- Fotos de producto (RF-16 CA1 y CA2): tienda e inventario de /admin ----------

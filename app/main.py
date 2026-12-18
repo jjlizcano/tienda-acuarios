@@ -2,6 +2,7 @@ import html
 import re
 import secrets
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from typing import Annotated
 from urllib.parse import quote
 from xml.sax.saxutils import escape as escapar_xml
@@ -16,6 +17,15 @@ from sqlalchemy.orm import Session
 from .config import ADMIN_TOKEN, MEDIA_DIR, STATIC_DIR, URL_PUBLICA, WHATSAPP_NUMBER
 from .database import SessionLocal, get_db, normalizar
 from .imagenes import MAX_BYTES, ImagenInvalida, convertir_a_webp
+from .legal import (
+    PIE,
+    RUTA_CAMBIOS,
+    RUTA_PRIVACIDAD,
+    RUTA_TERMINOS,
+    TITULOS,
+    VERSION_PRIVACIDAD,
+    pagina_legal,
+)
 from .migraciones import migrar_bd
 from .models import Categoria, Configuracion, Pedido, PedidoItem, Producto, ProductoImagen
 from .schemas import (
@@ -79,7 +89,7 @@ def pagina_admin() -> FileResponse:
     return FileResponse(STATIC_DIR / "admin.html")
 
 
-PAGINA_NO_ENCONTRADO = """<!doctype html>
+PAGINA_NO_ENCONTRADO = f"""<!doctype html>
 <html lang="es">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Producto no disponible · Acuaviver</title>
@@ -89,11 +99,26 @@ PAGINA_NO_ENCONTRADO = """<!doctype html>
 <body class="pagina-aviso">
 <main class="panel"><p class="marca">Acuaviver</p><h1>Este producto ya no está disponible</h1>
 <a href="/" class="btn btn-primario">Ver la tienda</a></main>
-<footer id="pie" class="pie" hidden></footer>
+{PIE}
 <script src="/static/js/comun.js"></script>
 <script>cargarPie();</script>
 </body>
 </html>"""
+
+
+@app.get(RUTA_CAMBIOS, include_in_schema=False, response_class=HTMLResponse)
+def pagina_cambios(db: DB) -> HTMLResponse:
+    return HTMLResponse(pagina_legal(RUTA_CAMBIOS, leer_configuracion(db)))
+
+
+@app.get(RUTA_PRIVACIDAD, include_in_schema=False, response_class=HTMLResponse)
+def pagina_privacidad(db: DB) -> HTMLResponse:
+    return HTMLResponse(pagina_legal(RUTA_PRIVACIDAD, leer_configuracion(db)))
+
+
+@app.get(RUTA_TERMINOS, include_in_schema=False, response_class=HTMLResponse)
+def pagina_terminos(db: DB) -> HTMLResponse:
+    return HTMLResponse(pagina_legal(RUTA_TERMINOS, leer_configuracion(db)))
 
 
 def url_absoluta(request: Request, ruta: str) -> str:
@@ -157,9 +182,9 @@ def robots(request: Request) -> PlainTextResponse:
 
 @app.get("/sitemap.xml", include_in_schema=False)
 def sitemap(request: Request, db: DB) -> Response:
-    """La tienda y el detalle de cada producto activo, con URL absolutas (RF-23)."""
+    """La tienda, las páginas legales y el detalle de cada producto activo, con URL absolutas (RF-23)."""
     ids = db.scalars(select(Producto.id).where(Producto.activo).order_by(Producto.id)).all()
-    rutas = ["/", *(f"/producto/{producto_id}" for producto_id in ids)]
+    rutas = ["/", *TITULOS, *(f"/producto/{producto_id}" for producto_id in ids)]
     urls = "".join(f"<url><loc>{escapar_xml(url_absoluta(request, ruta))}</loc></url>" for ruta in rutas)
     xml = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
@@ -662,7 +687,14 @@ def crear_pedido(datos: PedidoIn, db: DB):
         )
 
     # Los precios salen de la base de datos, nunca del cliente.
-    pedido = Pedido(cliente=datos.cliente, telefono=datos.telefono, total=0)
+    pedido = Pedido(
+        cliente=datos.cliente,
+        telefono=datos.telefono,
+        total=0,
+        # La autorización ya la validó PedidoIn; se guarda cuándo y sobre qué texto (RF-25 CA6).
+        autorizacion_en=datetime.now(UTC),
+        autorizacion_version=VERSION_PRIVACIDAD,
+    )
     sin_stock: list[str] = []
     for producto_id, cantidad in cantidades.items():
         producto = productos[producto_id]

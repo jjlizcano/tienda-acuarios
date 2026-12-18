@@ -139,14 +139,14 @@ def test_pie_en_tienda_detalle_y_pagina_no_disponible(client):
     tienda = client.get("/static/js/tienda.js").text
 
     for ruta in ("/", "/producto/1"):
-        assert '<footer id="pie" class="pie" hidden></footer>' in client.get(ruta).text
+        assert '<footer id="pie" class="pie"><div id="pie-datos"></div>' in client.get(ruta).text
     no_disponible = client.get("/producto/999999")
     assert no_disponible.status_code == 404
-    assert '<footer id="pie" class="pie" hidden></footer>' in no_disponible.text
+    assert '<footer id="pie" class="pie"><div id="pie-datos"></div>' in no_disponible.text
     assert '<script src="/static/js/comun.js"></script>' in no_disponible.text
     assert "cargarPie()" in no_disponible.text
 
-    assert "function htmlPie(" in comun and "pie.hidden = !html;" in comun
+    assert "function htmlPie(" in comun and 'querySelector("#pie-datos")' in comun
     assert 'pintarPie($("pie"), config)' in tienda
     assert "pie-detalle" in tienda and "htmlPie(estado.configuracion)" in tienda
 

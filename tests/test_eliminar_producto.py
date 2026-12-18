@@ -26,7 +26,7 @@ def nombres_catalogo(client, **params) -> set[str]:
 def crear_pedido(client, producto_id: int, cantidad: int = 1):
     return client.post("/api/pedidos", json={
         "cliente": "Ana Pérez",
-        "telefono": "3001234567",
+        "telefono": "3001234567", "autoriza_datos": True,
         "items": [{"producto_id": producto_id, "cantidad": cantidad}],
     })
 
