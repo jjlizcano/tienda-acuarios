@@ -1,11 +1,54 @@
 import re
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
+
+MAX_POR_PRODUCTO = 99  # unidades de un mismo producto en un pedido
 
 
+def cabe_en_bd(numero: int) -> bool:
+    """SQLite guarda enteros de 64 bits: fuera de ese rango, consultar da error."""
+    return -(2**63) <= numero < 2**63
+
+
+# Un id que no cabe en la BD no existe: pasa a 0, que tampoco (los ids empiezan en 1).
+IdBD = Annotated[int, AfterValidator(lambda numero: numero if cabe_en_bd(numero) else 0)]
+
+
+def con_minimo(campo: str, minimo: int):
+    """Exige `minimo` caracteres (tras recortar espacios) con un mensaje en español (RF-27 CA7)."""
+
+    def validar(valor: str) -> str:
+        if len(valor) >= minimo:
+            return valor
+        if not valor:
+            raise ValueError(f"{campo} no puede quedar en blanco")
+        raise ValueError(f"{campo} debe tener al menos {minimo} caracteres")
+
+    return AfterValidator(validar)
+
+
+# En el producto el máximo va en el tipo, antes del validador: en un campo opcional, `Field(max_length=…)`
+# se aplicaría después y el error pasaría de `string_too_long` a `too_long`.
+NombreProducto = Annotated[
+    str, StringConstraints(max_length=120), con_minimo("El nombre del producto", 2)
+]
+Descripcion = Annotated[
+    str, StringConstraints(max_length=300), con_minimo("La descripción del producto", 1)
+]
+NombreCategoria = Annotated[str, con_minimo("El nombre de la categoría", 2)]
+NombreCliente = Annotated[str, con_minimo("El nombre del cliente", 2)]
 
 class CategoriaOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -17,7 +60,7 @@ class CategoriaOut(BaseModel):
 class CategoriaIn(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
-    nombre: str = Field(min_length=2, max_length=40)
+    nombre: NombreCategoria = Field(max_length=40)
 
 
 class ImagenOut(BaseModel):
@@ -58,9 +101,9 @@ class ProductoOut(BaseModel):
 class ProductoCrear(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
-    nombre: str = Field(min_length=2, max_length=120)
-    categoria_id: int
-    descripcion: str = Field(min_length=1, max_length=300)
+    nombre: NombreProducto
+    categoria_id: IdBD
+    descripcion: Descripcion
     precio: int = Field(gt=0, le=1_000_000_000)
     stock: int = Field(ge=0, le=100_000)
     imagen_url: str | None = Field(default=None, max_length=500)
@@ -69,9 +112,9 @@ class ProductoCrear(BaseModel):
 class ProductoActualizar(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
-    nombre: str | None = Field(default=None, min_length=2, max_length=120)
-    categoria_id: int | None = None
-    descripcion: str | None = Field(default=None, min_length=1, max_length=300)
+    nombre: NombreProducto | None = None
+    categoria_id: IdBD | None = None
+    descripcion: Descripcion | None = None
     precio: int | None = Field(default=None, gt=0, le=1_000_000_000)
     stock: int | None = Field(default=None, ge=0, le=100_000)
     imagen_url: str | None = Field(default=None, max_length=500)
@@ -169,13 +212,13 @@ class ConfiguracionActualizar(BaseModel):
 
 class ItemPedidoIn(BaseModel):
     producto_id: int
-    cantidad: int = Field(ge=1, le=99)
+    cantidad: int = Field(ge=1)  # el máximo se aplica a la suma por producto
 
 
 class PedidoIn(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
-    cliente: str = Field(min_length=2, max_length=100)
+    cliente: NombreCliente = Field(max_length=100)
     telefono: str = Field(max_length=30)
     items: list[ItemPedidoIn] = Field(min_length=1, max_length=50)
     # Autorización del tratamiento de datos (RF-25). El default se valida para que falte o sea
@@ -188,6 +231,16 @@ class PedidoIn(BaseModel):
         if v is not True:
             raise ValueError("Para hacer el pedido debes autorizar el tratamiento de tus datos")
         return v
+
+    @model_validator(mode="after")
+    def _maximo_por_producto(self):
+        """Las líneas repetidas suman: el tope es por producto, no por línea (RF-27 CA6)."""
+        totales: dict[int, int] = {}
+        for item in self.items:
+            totales[item.producto_id] = totales.get(item.producto_id, 0) + item.cantidad
+        if any(total > MAX_POR_PRODUCTO for total in totales.values()):
+            raise ValueError(f"Puedes pedir máximo {MAX_POR_PRODUCTO} unidades de cada producto")
+        return self
 
     @field_validator("telefono")
     @classmethod
