@@ -9,7 +9,11 @@ const estado = {
 };
 
 $("token").value = sessionStorage.getItem(CLAVE_TOKEN) || "";
-$("token").addEventListener("input", (e) => sessionStorage.setItem(CLAVE_TOKEN, e.target.value));
+$("token").addEventListener("input", (e) => {
+  sessionStorage.setItem(CLAVE_TOKEN, e.target.value);
+  // Sin token, el aviso de intentos o de bloqueo del token anterior ya no aplica (RF-27 CA8).
+  if (!e.target.value.trim()) avisarToken();
+});
 // El inventario completo (con inactivos) exige el token: se recarga al terminar de escribirlo.
 $("token").addEventListener("change", () => {
   cargarTodo().catch((err) => mostrarError(err));
@@ -29,8 +33,42 @@ function avisarAdminCerrada(mensaje = "") {
   if (mensaje) requestAnimationFrame(() => (aviso.textContent = mensaje));
 }
 
-/** Un 403 ya está en #aviso-admin, fijo y visible: no se repite en un toast encima. */
+/**
+ * Token incorrecto o IP bloqueada (RF-27 CA8). Solo se cuentan los tokens incorrectos distintos,
+ * así que recargar con el mismo no gasta intentos. Sin la cabecera (el servidor no puede limitar
+ * por IP) no se inventa un número.
+ */
+function mensajeToken(err) {
+  if (err.status === 429) {
+    const segundos = Number(err.cabeceras?.get("Retry-After"));
+    if (!(segundos > 0)) return err.message;
+    const minutos = Math.ceil(segundos / 60);
+    return `Demasiados tokens incorrectos desde esta conexión: la administración queda bloqueada ` +
+      `${minutos} minuto${minutos === 1 ? "" : "s"} más, también con el token correcto.`;
+  }
+  const valor = err.cabeceras?.get("X-Intentos-Restantes");
+  if (valor === null || valor === undefined || valor === "") return "El token no es correcto. Revísalo.";
+  const n = Number(valor);
+  if (n <= 0) {
+    return "El token no es correcto y no quedan intentos: la administración queda bloqueada 15 minutos " +
+      "desde esta conexión, también con el token correcto.";
+  }
+  return `El token no es correcto. Quedan ${n} intento${n === 1 ? "" : "s"} con otros tokens antes ` +
+    "de un bloqueo de 15 minutos (repetir este no gasta intentos).";
+}
+
+/** Fijo arriba, como #aviso-admin; se vacía en cuanto una petición con token sale bien. */
+function avisarToken(mensaje = "") {
+  const aviso = $("aviso-token");
+  if (aviso.hidden && !mensaje) return;
+  aviso.hidden = !mensaje;
+  aviso.textContent = "";
+  if (mensaje) requestAnimationFrame(() => (aviso.textContent = mensaje));
+}
+
+/** Un 403, un 401 o un 429 del token ya están en un aviso fijo y visible: no se repiten en un toast. */
 function mostrarError(err) {
+  if (err.avisoToken) return; // ya está en #aviso-token (RF-27 CA8)
   if (err.status !== 403) mostrarToast(err.message, "error");
 }
 
@@ -42,9 +80,15 @@ async function adminApi(url, opciones = {}) {
       headers: token ? { "X-Admin-Token": token } : {},
     });
     avisarAdminCerrada();
+    avisarToken();
     return datos;
   } catch (err) {
     if (err.status === 403) avisarAdminCerrada(err.message);
+    if (token && (err.status === 401 || err.status === 429)) {
+      err.message = mensajeToken(err);
+      err.avisoToken = true;
+      avisarToken(err.message);
+    }
     throw err;
   }
 }

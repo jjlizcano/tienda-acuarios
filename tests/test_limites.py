@@ -1,11 +1,15 @@
 """Límites contra abuso (RF-27)."""
 
+import time
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
 import pytest
 from fastapi.testclient import TestClient
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from app import limites, main
-from app.limites import PEDIDOS, TOKEN_FALLIDO, Limite
+from app.limites import PEDIDOS, TOKEN_FALLIDO, Limite, LimiteDeTokens
 from app.main import app
 
 ADMIN = {"X-Admin-Token": "token-de-prueba"}  # el token ficticio de conftest.py (RF-5 CA2)
@@ -88,10 +92,15 @@ def test_el_limite_no_acumula_claves_sin_tope(monkeypatch):
 # ---------- CA2: token ----------
 
 
-def test_tras_10_fallos_el_token_queda_bloqueado(client, con_token):
+def malos(n):
+    """Cabeceras con `n` tokens incorrectos distintos: solo los distintos cuentan (RF-27 CA2)."""
+    return [{"X-Admin-Token": f"malo-{i}"} for i in range(n)]
+
+
+def test_tras_10_tokens_distintos_el_token_queda_bloqueado(client, con_token):
     malo = {"X-Admin-Token": "otro"}
-    for _ in range(TOKEN_FALLIDO.maximo):
-        assert client.get("/api/pedidos", headers=malo).status_code == 401
+    for cabeceras in malos(TOKEN_FALLIDO.maximo):
+        assert client.get("/api/pedidos", headers=cabeceras).status_code == 401
     for cabeceras in (malo, {"X-Admin-Token": TOKEN}):
         r = client.get("/api/pedidos", headers=cabeceras)
         assert r.status_code == 429
@@ -110,6 +119,134 @@ def test_sin_token_y_con_el_correcto_no_cuentan(client, con_token):
         assert client.get("/api/pedidos").status_code == 401
         assert client.get("/api/pedidos", headers={"X-Admin-Token": TOKEN}).status_code == 200
     assert client.get("/api/pedidos", headers={"X-Admin-Token": "otro"}).status_code == 401
+
+
+def test_repetir_el_mismo_token_incorrecto_no_bloquea(client, con_token):
+    malo = {"X-Admin-Token": "token-mal-escrito"}
+    for _ in range(30):
+        r = client.get("/api/pedidos", headers=malo)
+        assert r.status_code == 401
+        assert r.headers["X-Intentos-Restantes"] == str(TOKEN_FALLIDO.maximo - 1)
+    assert client.get("/api/pedidos", headers={"X-Admin-Token": TOKEN}).status_code == 200
+
+
+def test_el_recuento_de_intentos_baja_con_cada_token_distinto(client, con_token):
+    for n, cabeceras in enumerate(malos(TOKEN_FALLIDO.maximo), start=1):
+        r = client.get("/api/pedidos", headers=cabeceras)
+        assert r.status_code == 401
+        assert r.json()["detail"] == "Token de administración inválido"
+        assert r.headers["X-Intentos-Restantes"] == str(TOKEN_FALLIDO.maximo - n)
+    # Sin token no hay recuento: no cuenta.
+    assert "X-Intentos-Restantes" not in client.get("/api/pedidos").headers
+
+
+def test_el_11_token_distinto_da_429_y_tras_la_ventana_el_correcto_entra(client, con_token, monkeypatch):
+    ahora = [1000.0]
+    monkeypatch.setattr(TOKEN_FALLIDO, "reloj", lambda: ahora[0])
+    for cabeceras in malos(TOKEN_FALLIDO.maximo):
+        assert client.get("/api/pedidos", headers=cabeceras).status_code == 401
+    for cabeceras in ({"X-Admin-Token": "malo-nuevo"}, {"X-Admin-Token": "malo-0"}, {"X-Admin-Token": TOKEN}):
+        r = client.get("/api/pedidos", headers=cabeceras)
+        assert r.status_code == 429
+        assert r.headers["Retry-After"] == str(TOKEN_FALLIDO.segundos)
+        assert "X-Intentos-Restantes" not in r.headers
+    # El bloqueo no se alarga: las peticiones bloqueadas no se anotan.
+    ahora[0] += TOKEN_FALLIDO.segundos - 60
+    r = client.get("/api/pedidos", headers={"X-Admin-Token": TOKEN})
+    assert r.status_code == 429
+    assert r.headers["Retry-After"] == "60"
+    assert "Espera 1 minuto " in r.json()["detail"]
+    ahora[0] += 60
+    assert client.get("/api/pedidos", headers={"X-Admin-Token": TOKEN}).status_code == 200
+
+
+def test_repetir_un_token_no_renueva_su_hora():
+    ahora = [0.0]
+    limite = LimiteDeTokens(maximo=2, segundos=60, reloj=lambda: ahora[0])
+    assert limite.comprobar("ip", "a", correcto=False) == (0, 1)
+    ahora[0] = 50
+    assert limite.comprobar("ip", "a", correcto=False) == (0, 1)  # repetido: ni suma ni renueva
+    assert limite.comprobar("ip", "b", correcto=False) == (0, 0)
+    assert limite.comprobar("ip", "bueno", correcto=True) == (10, 0)  # bloqueada hasta que caduque "a"
+    ahora[0] = 60
+    assert limite.comprobar("ip", "bueno", correcto=True) == (0, 1)
+    assert limite.comprobar("otra", "a", correcto=False) == (0, 1)  # cada IP lleva su cuenta
+
+
+def test_mayusculas_y_variantes_cuentan_como_tokens_distintos(client, con_token):
+    # Tal como llegan a la app, cada variante es un token distinto: no se pueden probar varios como uno.
+    variantes = ["Otro", "otro", "OTRO", "otro ", " otro", "otr0", "0tro", "otro1", "otro2", "otro3"]
+    for n, token in enumerate(variantes, start=1):
+        r = client.get("/api/pedidos", headers={"X-Admin-Token": token})
+        assert r.status_code == 401
+        assert r.headers["X-Intentos-Restantes"] == str(TOKEN_FALLIDO.maximo - n)
+    assert client.get("/api/pedidos", headers={"X-Admin-Token": "OtRo"}).status_code == 429
+
+
+def test_no_se_guarda_ningun_token_en_claro(client, con_token):
+    client.get("/api/pedidos", headers={"X-Admin-Token": "secreto-mal-escrito"})
+    (huellas,) = TOKEN_FALLIDO._marcas.values()
+    assert all(isinstance(h, bytes) and b"secreto" not in h for h in huellas)
+    assert "secreto" not in repr(TOKEN_FALLIDO.__dict__)
+
+
+def test_el_limite_de_tokens_no_acumula_claves_sin_tope(monkeypatch):
+    monkeypatch.setattr(limites, "MAX_CLAVES", 3)
+    limite = LimiteDeTokens(maximo=2, segundos=60)
+    for n in range(10):
+        limite.comprobar(str(n), "malo", correcto=False)
+        limite.comprobar(str(n), "otro", correcto=False)
+    assert len(limite._marcas) == 3
+    assert all(len(h) == 2 for h in limite._marcas.values())
+
+
+def test_peticiones_a_la_vez_con_el_mismo_token_cuentan_una_vez():
+    limite = LimiteDeTokens(maximo=10, segundos=60)
+    with ThreadPoolExecutor(max_workers=16) as hilos:
+        resultados = list(hilos.map(lambda _: limite.comprobar("ip", "malo", correcto=False), range(200)))
+    assert set(resultados) == {(0, 9)}
+
+
+class MarcasLentas(dict):
+    """Se detienen al anotar, entre la comprobación y la escritura: sin el candado, los hilos
+    comprobarían todos el mismo estado y anotarían de más."""
+
+    def __setitem__(self, clave, valor):
+        time.sleep(0.05)
+        super().__setitem__(clave, valor)
+
+
+def limite_lento():
+    limite = LimiteDeTokens(maximo=10, segundos=60)
+    limite.comprobar("ip", "previo", correcto=False)
+    limite._marcas["ip"] = MarcasLentas(limite._marcas["ip"])
+    return limite
+
+
+def a_la_vez(n, funcion):
+    salida = Barrier(n)
+
+    def tarea(i):
+        salida.wait()
+        return funcion(i)
+
+    with ThreadPoolExecutor(max_workers=n) as hilos:
+        return list(hilos.map(tarea, range(n)))
+
+
+def test_a_la_vez_los_tokens_distintos_no_pasan_del_maximo():
+    limite = limite_lento()
+    resultados = a_la_vez(15, lambda i: limite.comprobar("ip", f"malo-{i}", correcto=False))
+    assert sum(espera == 0 for espera, _ in resultados) == 9  # solo caben 9 más
+    assert len(limite._marcas["ip"]) == 10
+    assert sorted(r for e, r in resultados if e == 0) == list(range(9))
+
+
+def test_a_la_vez_el_mismo_token_cuenta_una_vez():
+    limite = limite_lento()
+    resultados = a_la_vez(8, lambda _: limite.comprobar("ip", "malo", correcto=False))
+    assert set(resultados) == {(0, 8)}
+    assert len(limite._marcas["ip"]) == 2
 
 
 def test_token_con_caracteres_no_ascii_da_401(client, con_token):
@@ -145,9 +282,10 @@ def test_con_un_proxy_sin_declarar_no_se_bloquea_a_todos(client, con_token, monk
     for n in range(PEDIDOS.maximo + 1):
         r = proxy.post("/api/pedidos", json=pedido(producto_id=999), headers=reenviado(f"198.51.100.{n}"))
         assert r.status_code == 400
-    for _ in range(TOKEN_FALLIDO.maximo + 1):
-        r = proxy.get("/api/pedidos", headers={**reenviado(IP_A), "X-Admin-Token": "otro"})
+    for cabeceras in malos(TOKEN_FALLIDO.maximo + 1):
+        r = proxy.get("/api/pedidos", headers={**reenviado(IP_A), **cabeceras})
         assert r.status_code == 401
+        assert "X-Intentos-Restantes" not in r.headers  # sin límite no hay recuento que mostrar
     assert caplog.text.count("FORWARDED_ALLOW_IPS") == 1
 
 
@@ -293,3 +431,20 @@ def test_texto_demasiado_largo_de_un_producto(client, campo, maximo):
     # Los espacios de los extremos se recortan antes de medir.
     justo = f"  {'a' * maximo}  "
     assert client.patch("/api/productos/1", json={campo: justo}, headers=ADMIN).status_code == 200
+
+
+# ---------- CA8: /admin muestra los intentos ----------
+
+
+def test_admin_muestra_los_intentos_del_token(client):
+    html = client.get("/admin").text
+    admin = client.get("/static/js/admin.js").text
+    comun = client.get("/static/js/comun.js").text
+    assert 'id="aviso-token"' in html and 'id="aviso-admin"' in html  # el aviso del 403 sigue
+    assert "error.cabeceras = resp.headers" in comun
+    assert 'get("X-Intentos-Restantes")' in admin and 'get("Retry-After")' in admin
+    assert "function mensajeToken" in admin and "avisarToken(err.message)" in admin
+    # Un 403 sigue yendo a #aviso-admin, y los avisos del token no se repiten en un toast.
+    assert "if (err.status === 403) avisarAdminCerrada(err.message);" in admin
+    assert "if (err.avisoToken) return;" in admin
+    assert "if (!e.target.value.trim()) avisarToken();" in admin  # vaciar el token quita el aviso

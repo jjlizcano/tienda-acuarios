@@ -117,6 +117,8 @@ async def error_de_validacion(request: Request, exc: RequestValidationError):
     )
 
 
+CABECERA_INTENTOS = "X-Intentos-Restantes"
+
 SIN_ADMIN_TOKEN = (
     "La administración está cerrada: define ADMIN_TOKEN en el servidor para gestionar productos, fotos, "
     "categorías, configuración, pedidos y datos del vendedor."
@@ -130,9 +132,11 @@ def requiere_admin(request: Request, x_admin_token: Annotated[str | None, Header
         raise HTTPException(status.HTTP_403_FORBIDDEN, SIN_ADMIN_TOKEN)
     # En bytes: compare_digest no admite texto con caracteres fuera de ASCII.
     correcto = secrets.compare_digest((x_admin_token or "").encode(), ADMIN_TOKEN.encode())
-    comprobar_token(request, correcto, enviado=bool(x_admin_token))  # RF-27 CA2
+    restantes = comprobar_token(request, x_admin_token, correcto)  # RF-27 CA2
     if not correcto:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Token de administración inválido")
+        # Cuántos tokens incorrectos distintos admite aún la IP (RF-27 CA8); sin límite, no se envía.
+        cabeceras = {} if restantes is None else {CABECERA_INTENTOS: str(restantes)}
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Token de administración inválido", headers=cabeceras)
 
 
 def formato_cop(valor: int) -> str:
