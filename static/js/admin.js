@@ -9,7 +9,11 @@ const estado = {
 };
 
 $("token").value = sessionStorage.getItem(CLAVE_TOKEN) || "";
-$("token").addEventListener("input", (e) => sessionStorage.setItem(CLAVE_TOKEN, e.target.value));
+$("token").addEventListener("input", (e) => {
+  sessionStorage.setItem(CLAVE_TOKEN, e.target.value);
+  // Sin token, el aviso de intentos o de bloqueo del token anterior ya no aplica (RF-27 CA8).
+  if (!e.target.value.trim()) avisarToken();
+});
 // El inventario completo (con inactivos) exige el token: se recarga al terminar de escribirlo.
 $("token").addEventListener("change", () => {
   cargarTodo().catch((err) => mostrarError(err));

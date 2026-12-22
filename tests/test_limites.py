@@ -1,6 +1,8 @@
 """Límites contra abuso (RF-27)."""
 
+import time
 from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 
 import pytest
 from fastapi.testclient import TestClient
@@ -205,6 +207,48 @@ def test_peticiones_a_la_vez_con_el_mismo_token_cuentan_una_vez():
     assert set(resultados) == {(0, 9)}
 
 
+class MarcasLentas(dict):
+    """Se detienen al anotar, entre la comprobación y la escritura: sin el candado, los hilos
+    comprobarían todos el mismo estado y anotarían de más."""
+
+    def __setitem__(self, clave, valor):
+        time.sleep(0.05)
+        super().__setitem__(clave, valor)
+
+
+def limite_lento():
+    limite = LimiteDeTokens(maximo=10, segundos=60)
+    limite.comprobar("ip", "previo", correcto=False)
+    limite._marcas["ip"] = MarcasLentas(limite._marcas["ip"])
+    return limite
+
+
+def a_la_vez(n, funcion):
+    salida = Barrier(n)
+
+    def tarea(i):
+        salida.wait()
+        return funcion(i)
+
+    with ThreadPoolExecutor(max_workers=n) as hilos:
+        return list(hilos.map(tarea, range(n)))
+
+
+def test_a_la_vez_los_tokens_distintos_no_pasan_del_maximo():
+    limite = limite_lento()
+    resultados = a_la_vez(15, lambda i: limite.comprobar("ip", f"malo-{i}", correcto=False))
+    assert sum(espera == 0 for espera, _ in resultados) == 9  # solo caben 9 más
+    assert len(limite._marcas["ip"]) == 10
+    assert sorted(r for e, r in resultados if e == 0) == list(range(9))
+
+
+def test_a_la_vez_el_mismo_token_cuenta_una_vez():
+    limite = limite_lento()
+    resultados = a_la_vez(8, lambda _: limite.comprobar("ip", "malo", correcto=False))
+    assert set(resultados) == {(0, 8)}
+    assert len(limite._marcas["ip"]) == 2
+
+
 def test_token_con_caracteres_no_ascii_da_401(client, con_token):
     r = client.get("/api/pedidos", headers={"X-Admin-Token": "contraseña".encode("latin-1")})
     assert r.status_code == 401
@@ -403,3 +447,4 @@ def test_admin_muestra_los_intentos_del_token(client):
     # Un 403 sigue yendo a #aviso-admin, y los avisos del token no se repiten en un toast.
     assert "if (err.status === 403) avisarAdminCerrada(err.message);" in admin
     assert "if (err.avisoToken) return;" in admin
+    assert "if (!e.target.value.trim()) avisarToken();" in admin  # vaciar el token quita el aviso

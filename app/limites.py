@@ -109,7 +109,11 @@ class LimiteDeTokens:
         siguiente token (el que sea) ya recibe 429. La comprobación y la anotación van bajo el
         mismo candado: dos peticiones a la vez con el mismo token cuentan una vez.
         """
-        huella = None if correcto else self.huella(token)
+        # La huella se calcula siempre, también con el token correcto: así el tiempo de respuesta
+        # no distingue el correcto del incorrecto durante el bloqueo.
+        huella = self.huella(token)
+        if correcto:
+            huella = None
         with self._candado:
             ahora = self.reloj()
             marcas = self._purgar(clave, ahora)
