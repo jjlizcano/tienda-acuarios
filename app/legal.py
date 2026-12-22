@@ -7,6 +7,7 @@ Los datos del vendedor salen de la configuración (RF-24): aquí no se escribe n
 
 from html import escape
 
+from . import pedidos
 from .schemas import ConfiguracionOut, VendedorOut
 from .seo import FAVICON, canonica
 
@@ -33,6 +34,21 @@ ENLACE_SIC = (
     f'<a href="{URL_SIC}" target="_blank" rel="noopener" class="enlace">'
     "Superintendencia de Industria y Comercio (SIC)</a>"
 )
+
+
+
+def plazo_reserva() -> str:
+    """El plazo de los pedidos pendientes en palabras («12 horas»), leído de `PLAZO_PENDIENTE` (RF-26 CA9).
+
+    Lo usan el aviso del carrito y `/terminos`, para que el texto no se desincronice si cambia el plazo.
+    """
+    segundos = int(pedidos.PLAZO_PENDIENTE.total_seconds())
+    if segundos % 3600 == 0:
+        cantidad, unidad = segundos // 3600, "hora"
+    else:
+        cantidad, unidad = -(-segundos // 60), "minuto"
+    return f"{cantidad} {unidad}{'' if cantidad == 1 else 's'}"
+
 
 # El mismo bloque está escrito en static/index.html (un test comprueba que coinciden).
 ENLACES_PIE = (
@@ -226,6 +242,8 @@ def _terminos(c: ConfiguracionOut, v: VendedorOut) -> str:
   <li>Escribes tu nombre y tu teléfono y autorizas el tratamiento de esos datos.</li>
   <li>Al pulsar «Finalizar pedido por WhatsApp», el pedido queda registrado y se abre WhatsApp con el resumen.</li>
 </ol>
+<p>Al registrar el pedido reservamos los productos durante {plazo_reserva()}. Si en ese tiempo no confirmamos el
+pedido contigo por WhatsApp, el pedido caduca y los productos vuelven a estar disponibles para otros clientes.</p>
 <p>Los precios están en pesos colombianos y cada producto muestra las unidades disponibles.</p>
 
 <h2>Local y recogida</h2>

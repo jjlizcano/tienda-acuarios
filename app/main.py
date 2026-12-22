@@ -29,6 +29,7 @@ from .legal import (
     TITULOS,
     VERSION_PRIVACIDAD,
     pagina_legal,
+    plazo_reserva,
 )
 from .limites import comprobar_token, limitar_pedidos
 from .migraciones import migrar_bd
@@ -203,8 +204,15 @@ def plantilla_tienda(etiquetas: list[str], descripcion: str | None = None) -> st
     """static/index.html con `etiquetas` en el <head>, en lugar de su <title> genérico.
 
     Las etiquetas que dependen de la página no se escriben en el HTML: se repetirían en /producto/{id}.
+    El plazo del aviso del carrito sale de `PLAZO_PENDIENTE` (RF-26 CA9); el HTML trae ya «12 horas» escrito,
+    así que nunca queda un marcador sin sustituir.
     """
     plantilla = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+    plantilla = re.sub(
+        r"(<span data-plazo-reserva>)[^<]*(</span>)",
+        lambda m: f"{m.group(1)}{html.escape(plazo_reserva())}{m.group(2)}",
+        plantilla,
+    )
     if descripcion is not None:
         plantilla = re.sub(
             r'<meta name="description"[^>]*>',
