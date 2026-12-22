@@ -37,6 +37,7 @@ async function api(url, opciones = {}) {
     }
     const error = new Error(mensaje);
     error.status = resp.status; // p. ej. para recargar los datos ante un 422 (RF-19)
+    error.cabeceras = resp.headers; // p. ej. Retry-After o X-Intentos-Restantes (RF-27 CA8)
     throw error;
   }
   return datos;

@@ -3,9 +3,12 @@
 El estado es de este proceso: se reinicia con la app y no se comparte entre varios procesos.
 """
 
+import hashlib
+import hmac
 import ipaddress
 import logging
 import math
+import secrets
 import threading
 import time
 from collections import deque
@@ -66,9 +69,71 @@ class Limite:
             self._marcas.clear()
 
 
+class LimiteDeTokens:
+    """Como `Limite`, pero cuenta tokens incorrectos distintos por clave, no peticiones (RF-27 CA2).
+
+    Repetir un token ya anotado no suma ni renueva su hora. Con `maximo` tokens distintos en la
+    ventana, la clave queda bloqueada para cualquier token, también el correcto. Solo se guarda una
+    huella HMAC con una sal aleatoria de este proceso, nunca el token.
+    """
+
+    def __init__(self, maximo: int, segundos: int, reloj=time.monotonic):
+        self.maximo = maximo
+        self.segundos = segundos
+        self.reloj = reloj
+        self._sal = secrets.token_bytes(32)
+        # clave → {huella: hora}; el orden de inserción es el de las horas, porque no se renuevan.
+        self._marcas: dict[str, dict[bytes, float]] = {}
+        self._candado = threading.Lock()
+
+    def huella(self, token: str) -> bytes:
+        return hmac.digest(self._sal, token.encode(), hashlib.sha256)
+
+    def _purgar(self, clave: str, ahora: float) -> dict[bytes, float] | None:
+        marcas = self._marcas.get(clave)
+        if marcas is None:
+            return None
+        for huella, hora in list(marcas.items()):
+            if hora > ahora - self.segundos:
+                break
+            del marcas[huella]
+        if not marcas:
+            del self._marcas[clave]
+            return None
+        return marcas
+
+    def comprobar(self, clave: str, token: str, correcto: bool) -> tuple[int, int]:
+        """Devuelve (espera, restantes). Con espera > 0 la clave está bloqueada y no se anota nada.
+
+        `restantes` son los tokens incorrectos distintos que aún admite la ventana; con 0, el
+        siguiente token (el que sea) ya recibe 429. La comprobación y la anotación van bajo el
+        mismo candado: dos peticiones a la vez con el mismo token cuentan una vez.
+        """
+        huella = None if correcto else self.huella(token)
+        with self._candado:
+            ahora = self.reloj()
+            marcas = self._purgar(clave, ahora)
+            usados = len(marcas) if marcas else 0
+            if usados >= self.maximo:
+                primera = next(iter(marcas.values()))
+                return max(1, math.ceil(primera + self.segundos - ahora)), 0
+            if huella is None or (marcas and huella in marcas):
+                return 0, self.maximo - usados
+            if marcas is None:
+                if len(self._marcas) >= MAX_CLAVES:
+                    del self._marcas[next(iter(self._marcas))]
+                marcas = self._marcas[clave] = {}
+            marcas[huella] = ahora
+            return 0, self.maximo - len(marcas)
+
+    def vaciar(self) -> None:
+        with self._candado:
+            self._marcas.clear()
+
+
 # Holgados a propósito: con CGNAT, muchos clientes de datos móviles comparten una IP.
 PEDIDOS = Limite(maximo=20, segundos=10 * 60)
-TOKEN_FALLIDO = Limite(maximo=10, segundos=15 * 60)
+TOKEN_FALLIDO = LimiteDeTokens(maximo=10, segundos=15 * 60)
 
 _aviso_proxy_dado = False
 
@@ -127,11 +192,16 @@ def limitar_pedidos(request: Request) -> None:
         raise _demasiados("Se hicieron demasiados pedidos desde tu conexión.", espera)
 
 
-def comprobar_token(request: Request, correcto: bool, enviado: bool) -> None:
-    """429 si la IP agotó sus intentos fallidos, aunque ahora acierte; anota los fallos."""
+def comprobar_token(request: Request, token: str | None, correcto: bool) -> int | None:
+    """429 si la IP agotó sus tokens incorrectos distintos, aunque ahora acierte (RF-27 CA2).
+
+    Anota el token si es incorrecto y nuevo. Devuelve cuántos tokens incorrectos distintos le
+    quedan a la IP antes del bloqueo, o None si no hay límite que contar (sin token o sin IP).
+    """
     cliente = identificar_cliente(request)
-    if cliente is None or not enviado:
-        return
-    espera = TOKEN_FALLIDO.espera(cliente) if correcto else TOKEN_FALLIDO.anotar(cliente)
+    if cliente is None or not token:
+        return None
+    espera, restantes = TOKEN_FALLIDO.comprobar(cliente, token, correcto)
     if espera:
         raise _demasiados("Demasiados intentos con un token incorrecto.", espera)
+    return restantes
