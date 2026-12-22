@@ -91,7 +91,7 @@ def test_lista_y_detalle_de_pedidos(client):
     assert lista.status_code == 200
     assert [p["id"] for p in lista.json()] == [segundo, primero]
     resumen = lista.json()[0]
-    assert set(resumen) == {"id", "cliente", "telefono", "total", "estado", "creado_en", "caduca_en"}
+    assert set(resumen) == {"id", "cliente", "telefono", "total", "estado", "creado_en", "caduca_en", "anonimizado_en"}
     creado, caduca = (datetime.fromisoformat(resumen[c]) for c in ("creado_en", "caduca_en"))
     assert creado.utcoffset() == timedelta(0) and caduca - creado == timedelta(hours=12)
 

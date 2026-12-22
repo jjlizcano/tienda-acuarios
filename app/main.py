@@ -39,6 +39,7 @@ from .pedidos import (
     PENDIENTE,
     PLAZO_PENDIENTE,
     CambioNoPermitido,
+    anonimizar,
     cambiar_estado,
     caducar_pendientes,
 )
@@ -978,6 +979,22 @@ def cambiar_estado_pedido(pedido_id: IdBD, datos: CambioEstadoIn, db: DB):
     obtener_pedido_o_404(db, pedido_id)
     try:
         cambiar_estado(db, pedido_id, datos.estado)
+    except CambioNoPermitido as err:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(err)) from None
+    return pedido_out(obtener_pedido_o_404(db, pedido_id), PedidoDetalleOut)
+
+
+@app.post(
+    "/api/pedidos/{pedido_id}/anonimizar",
+    response_model=PedidoDetalleOut,
+    dependencies=[Depends(requiere_admin)],
+)
+def anonimizar_pedido(pedido_id: IdBD, db: DB):
+    """Borra el nombre y el teléfono de un pedido cancelado, caducado o anterior (RF-29)."""
+    caducar_pendientes(db)  # un pendiente vencido ya es `caducado` y admite el borrado
+    obtener_pedido_o_404(db, pedido_id)
+    try:
+        anonimizar(db, pedido_id)
     except CambioNoPermitido as err:
         raise HTTPException(status.HTTP_409_CONFLICT, str(err)) from None
     return pedido_out(obtener_pedido_o_404(db, pedido_id), PedidoDetalleOut)

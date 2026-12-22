@@ -90,6 +90,8 @@ class Pedido(Base):
     autorizacion_version: Mapped[str | None] = mapped_column(String(20))
     # RF-26, ver app/pedidos.py. `anterior` son los pedidos previos a la migración 0009.
     estado: Mapped[str] = mapped_column(String(12), default="pendiente")
+    # RF-29: cuándo se borraron el nombre y el teléfono (`anonimizar` en app/pedidos.py).
+    anonimizado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     items: Mapped[list["PedidoItem"]] = relationship(
         back_populates="pedido", cascade="all, delete-orphan"

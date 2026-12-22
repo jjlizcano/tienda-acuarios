@@ -54,6 +54,7 @@ PETICIONES = [
     ("GET", "/api/pedidos", {}),
     ("GET", "/api/pedidos/{pedido_id}", {}),
     ("PATCH", "/api/pedidos/{pedido_id}", {"json": {"estado": "cancelado"}}),
+    ("POST", "/api/pedidos/{pedido_id}/anonimizar", {}),
     ("GET", "/api/productos?incluir_inactivos=true", {}),
 ]
 IDS = [f"{m} {r}" + (" (vendedor)" if "vendedor_nombre" in str(o) else "") for m, r, o in PETICIONES]
