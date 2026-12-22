@@ -9,6 +9,8 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.seed import PRODUCTOS_INICIALES
 
+ADMIN = {"X-Admin-Token": "token-de-prueba"}  # el token ficticio de conftest.py (RF-5 CA2)
+
 
 def id_categoria(client, nombre: str) -> int:
     return next(c["id"] for c in client.get("/api/categorias").json() if c["nombre"] == nombre)
@@ -61,7 +63,7 @@ def test_busqueda_en_nombre_y_descripcion(client):
 
 
 def test_crear_producto(client, producto_nuevo):
-    resp = client.post("/api/productos", json=producto_nuevo)
+    resp = client.post("/api/productos", json=producto_nuevo, headers=ADMIN)
 
     assert resp.status_code == 201
     creado = resp.json()
@@ -73,7 +75,7 @@ def test_crear_producto(client, producto_nuevo):
 
 
 def test_crear_producto_con_nombre_repetido_da_409(client, producto_nuevo):
-    resp = client.post("/api/productos", json={**producto_nuevo, "nombre": "Seachem Prime 250 ml"})
+    resp = client.post("/api/productos", json={**producto_nuevo, "nombre": "Seachem Prime 250 ml"}, headers=ADMIN)
 
     assert resp.status_code == 409
 
@@ -84,7 +86,7 @@ def test_crear_producto_invalido_da_422(client, producto_nuevo):
         {**producto_nuevo, "stock": -1},
         {**producto_nuevo, "categoria_id": 99999},
     ):
-        assert client.post("/api/productos", json=invalido).status_code == 422
+        assert client.post("/api/productos", json=invalido, headers=ADMIN).status_code == 422
 
 
 # ---------- RF-4 · Editar producto ----------
@@ -93,7 +95,7 @@ def test_crear_producto_invalido_da_422(client, producto_nuevo):
 def test_editar_producto_parcial(client):
     prime = producto_por_nombre(client, "Seachem Prime 250 ml")
 
-    resp = client.patch(f"/api/productos/{prime['id']}", json={"precio": 80_000, "stock": 3})
+    resp = client.patch(f"/api/productos/{prime['id']}", json={"precio": 80_000, "stock": 3}, headers=ADMIN)
 
     assert resp.status_code == 200
     editado = resp.json()
@@ -103,13 +105,13 @@ def test_editar_producto_parcial(client):
 
 
 def test_editar_producto_inexistente_da_404(client):
-    assert client.patch("/api/productos/99999", json={"stock": 1}).status_code == 404
+    assert client.patch("/api/productos/99999", json={"stock": 1}, headers=ADMIN).status_code == 404
 
 
 def test_editar_producto_con_nombre_repetido_da_409(client):
     prime = producto_por_nombre(client, "Seachem Prime 250 ml")
 
-    resp = client.patch(f"/api/productos/{prime['id']}", json={"nombre": "Fluval 307 Filtro Canister"})
+    resp = client.patch(f"/api/productos/{prime['id']}", json={"nombre": "Fluval 307 Filtro Canister"}, headers=ADMIN)
 
     assert resp.status_code == 409
 
@@ -231,7 +233,7 @@ def test_mensaje_whatsapp_sin_caracteres_de_4_bytes(client):
 
 def test_semilla_no_se_repite_ni_pisa_cambios(client):
     prime = producto_por_nombre(client, "Seachem Prime 250 ml")
-    client.patch(f"/api/productos/{prime['id']}", json={"stock": 1})
+    client.patch(f"/api/productos/{prime['id']}", json={"stock": 1}, headers=ADMIN)
 
     with TestClient(app) as otro_arranque:
         productos = otro_arranque.get("/api/productos").json()

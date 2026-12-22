@@ -11,6 +11,8 @@ from app.legal import ENLACES_PIE, TITULOS, URL_SIC, VERSION_PRIVACIDAD, VIGENCI
 from app.migraciones import configuracion_alembic, migrar_bd
 from app.models import Pedido, PedidoItem
 
+ADMIN = {"X-Admin-Token": "token-de-prueba"}  # el token ficticio de conftest.py (RF-5 CA2)
+
 RUTAS = ("/cambios-devoluciones-garantia", "/privacidad", "/terminos")
 VENDEDOR = {
     "vendedor_nombre": "Persona de Ejemplo",
@@ -72,7 +74,7 @@ def test_privacidad_y_terminos_identifican_a_quien_vende(client, monkeypatch):
 
 @pytest.mark.parametrize("ruta", RUTAS)
 def test_pagina_legal_escapa_los_datos_y_omite_los_vacios(client, ruta):
-    client.patch("/api/configuracion", json={"direccion": "<script>alert(1)</script>"})
+    client.patch("/api/configuracion", json={"direccion": "<script>alert(1)</script>"}, headers=ADMIN)
 
     pagina = client.get(ruta).text
 

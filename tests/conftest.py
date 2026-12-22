@@ -3,11 +3,11 @@ import tempfile
 from pathlib import Path
 
 # La configuración se lee al importar app.config, así que estas variables deben fijarse
-# antes de importar la app: BD temporal (nunca acuarios.db) y sin token de admin.
+# antes de importar la app: BD temporal (nunca acuarios.db) y un token de admin ficticio.
 _tmp = Path(tempfile.mkdtemp(prefix="acuarios-tests-"))
 os.environ["DATABASE_URL"] = f"sqlite:///{_tmp / 'test.db'}"
 os.environ["WHATSAPP_NUMBER"] = "573000000000"
-os.environ["ADMIN_TOKEN"] = ""
+os.environ["ADMIN_TOKEN"] = "token-de-prueba"  # ficticio; sin él la administración da 403 (RF-5 CA2)
 os.environ["MEDIA_DIR"] = str(_tmp / "media")  # fotos subidas (RF-12), nunca en media/ del repo
 os.environ["URL_PUBLICA"] = ""
 

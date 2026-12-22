@@ -10,6 +10,8 @@ from app.main import app
 from app.migraciones import configuracion_alembic
 from app.models import Configuracion, PedidoItem, Producto
 
+ADMIN = {"X-Admin-Token": "token-de-prueba"}  # el token ficticio de conftest.py (RF-5 CA2)
+
 TOKEN = "token-de-prueba"
 NUMERO = "573000000000"  # ficticio: el mismo que fija conftest.py en WHATSAPP_NUMBER
 # Datos del negocio (RF-24), sin configurar.
@@ -56,7 +58,7 @@ def test_sin_whatsapp_number_el_numero_queda_vacio(bd_vacia, monkeypatch):
 
 
 def test_reiniciar_no_pisa_el_numero_guardado(client, monkeypatch):
-    assert client.patch("/api/configuracion", json={"whatsapp_numero": "571234567890"}).status_code == 200
+    assert client.patch("/api/configuracion", json={"whatsapp_numero": "571234567890"}, headers=ADMIN).status_code == 200
     monkeypatch.setattr("app.main.WHATSAPP_NUMBER", "579999999999")
 
     with TestClient(app) as reiniciado:  # vuelve a ejecutar el lifespan sobre la misma BD
@@ -67,7 +69,7 @@ def test_reiniciar_no_pisa_el_numero_guardado(client, monkeypatch):
 
 
 def test_editar_numero_lo_normaliza(client):
-    respuesta = client.patch("/api/configuracion", json={"whatsapp_numero": " +57 300 000-0001 "})
+    respuesta = client.patch("/api/configuracion", json={"whatsapp_numero": " +57 300 000-0001 "}, headers=ADMIN)
 
     assert respuesta.status_code == 200
     assert respuesta.json() == {"whatsapp_numero": "573000000001", **SIN_DATOS}
@@ -76,7 +78,7 @@ def test_editar_numero_lo_normaliza(client):
 
 @pytest.mark.parametrize("valor", ["", "   ", "57300abc0000", "123456", "1234567890123456", "(57) 3000000000"])
 def test_numero_invalido_da_422_sin_cambiar_nada(client, valor):
-    respuesta = client.patch("/api/configuracion", json={"whatsapp_numero": valor})
+    respuesta = client.patch("/api/configuracion", json={"whatsapp_numero": valor}, headers=ADMIN)
 
     assert respuesta.status_code == 422
     assert numero(client) == NUMERO
@@ -103,7 +105,7 @@ def test_editar_configuracion_exige_token_si_esta_configurado(client, monkeypatc
 def test_pedido_usa_el_numero_recien_guardado(client):
     assert crear_pedido(client)["whatsapp_url"].startswith(f"https://wa.me/{NUMERO}?text=")
 
-    client.patch("/api/configuracion", json={"whatsapp_numero": "571234567890"})
+    client.patch("/api/configuracion", json={"whatsapp_numero": "571234567890"}, headers=ADMIN)
 
     assert crear_pedido(client)["whatsapp_url"].startswith("https://wa.me/571234567890?text=")
 

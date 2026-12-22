@@ -117,30 +117,22 @@ async def error_de_validacion(request: Request, exc: RequestValidationError):
     )
 
 
+SIN_ADMIN_TOKEN = (
+    "La administración está cerrada: define ADMIN_TOKEN en el servidor para gestionar productos, fotos, "
+    "categorías, configuración, pedidos y datos del vendedor."
+)
+
+
 def requiere_admin(request: Request, x_admin_token: Annotated[str | None, Header()] = None) -> None:
-    """Protección mínima: solo se activa si la variable ADMIN_TOKEN está definida."""
+    """Toda la administración exige ADMIN_TOKEN (RF-5 CA2): sin la variable, 403 para todos."""
     if not ADMIN_TOKEN:
-        return
+        # Antes de comprobar_token: no es un token fallido y no cuenta para el bloqueo (RF-27 CA2).
+        raise HTTPException(status.HTTP_403_FORBIDDEN, SIN_ADMIN_TOKEN)
     # En bytes: compare_digest no admite texto con caracteres fuera de ASCII.
     correcto = secrets.compare_digest((x_admin_token or "").encode(), ADMIN_TOKEN.encode())
     comprobar_token(request, correcto, enviado=bool(x_admin_token))  # RF-27 CA2
     if not correcto:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Token de administración inválido")
-
-
-def _solo_con_token(que: str):
-    """Para datos personales: sin ADMIN_TOKEN definido no se abre a nadie."""
-
-    def dependencia(request: Request, x_admin_token: Annotated[str | None, Header()] = None) -> None:
-        if not ADMIN_TOKEN:
-            raise HTTPException(status.HTTP_403_FORBIDDEN, f"Para ver {que}, define ADMIN_TOKEN en el servidor")
-        requiere_admin(request, x_admin_token)
-
-    return dependencia
-
-
-requiere_admin_estricto = _solo_con_token("los pedidos")  # RF-26
-requiere_admin_vendedor = _solo_con_token("los datos del vendedor")  # RF-24 CA9
 
 
 def formato_cop(valor: int) -> str:
@@ -798,7 +790,7 @@ def obtener_configuracion(db: DB):
 @app.get(
     "/api/configuracion/vendedor",
     response_model=VendedorOut,
-    dependencies=[Depends(requiere_admin_vendedor)],
+    dependencies=[Depends(requiere_admin)],
 )
 def obtener_vendedor(db: DB):
     return leer_vendedor(db)
@@ -815,11 +807,6 @@ def actualizar_configuracion(datos: ConfiguracionActualizar, db: DB):
     La respuesta es la pública: nunca lleva los datos del vendedor (RF-24 CA9).
     """
     cambios = datos.model_dump(exclude_unset=True)
-    # RF-24 CA9: sin ADMIN_TOKEN el PATCH es abierto, y nadie anónimo escribe quién vende.
-    if not ADMIN_TOKEN and any(clave.startswith("vendedor_") for clave in cambios):
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN, "Para cambiar los datos del vendedor, define ADMIN_TOKEN en el servidor"
-        )
     validar_nit(db, cambios)  # antes de escribir nada
     for clave, valor in cambios.items():
         ajuste = db.get(Configuracion, clave)
@@ -951,7 +938,7 @@ def obtener_pedido_o_404(db: Session, pedido_id: int) -> Pedido:
 @app.get(
     "/api/pedidos",
     response_model=list[PedidoResumenOut],
-    dependencies=[Depends(requiere_admin_estricto)],
+    dependencies=[Depends(requiere_admin)],
 )
 def listar_pedidos(db: DB):
     caducar_pendientes(db)
@@ -962,7 +949,7 @@ def listar_pedidos(db: DB):
 @app.get(
     "/api/pedidos/{pedido_id}",
     response_model=PedidoDetalleOut,
-    dependencies=[Depends(requiere_admin_estricto)],
+    dependencies=[Depends(requiere_admin)],
 )
 def obtener_pedido(pedido_id: IdBD, db: DB):
     caducar_pendientes(db)
@@ -972,7 +959,7 @@ def obtener_pedido(pedido_id: IdBD, db: DB):
 @app.patch(
     "/api/pedidos/{pedido_id}",
     response_model=PedidoDetalleOut,
-    dependencies=[Depends(requiere_admin_estricto)],
+    dependencies=[Depends(requiere_admin)],
 )
 def cambiar_estado_pedido(pedido_id: IdBD, datos: CambioEstadoIn, db: DB):
     caducar_pendientes(db)  # un pendiente vencido ya no se cancela: caducó y devolvió su stock

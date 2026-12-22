@@ -6,6 +6,8 @@ import re
 
 from PIL import Image
 
+ADMIN = {"X-Admin-Token": "token-de-prueba"}  # el token ficticio de conftest.py (RF-5 CA2)
+
 
 def producto_por_nombre(client, nombre: str) -> dict:
     return next(p for p in client.get("/api/productos").json() if p["nombre"] == nombre)
@@ -31,7 +33,7 @@ def test_obtener_producto_activo(client):
 
 def test_obtener_producto_inexistente_o_inactivo_da_404(client):
     chihiros = producto_por_nombre(client, "Chihiros WRGB II 60")
-    client.delete(f"/api/productos/{chihiros['id']}")
+    client.delete(f"/api/productos/{chihiros['id']}", headers=ADMIN)
 
     assert client.get(f"/api/productos/{chihiros['id']}").status_code == 404
     assert client.get("/api/productos/999999").status_code == 404
@@ -66,7 +68,8 @@ def test_og_image_absoluta_para_fotos_subidas_y_url_publica(client, monkeypatch)
     salida = io.BytesIO()
     Image.new("RGB", (300, 200), (0, 100, 200)).save(salida, "JPEG")
     url = client.post(
-        f"/api/productos/{producto['id']}/imagen", files={"archivo": ("f.jpg", salida.getvalue(), "image/jpeg")}
+        f"/api/productos/{producto['id']}/imagen", files={"archivo": ("f.jpg", salida.getvalue(), "image/jpeg")},
+        headers=ADMIN,
     ).json()["imagen_url"]
 
     pagina = client.get(f"/producto/{producto['id']}").text
@@ -81,11 +84,11 @@ def test_og_image_con_foto_externa_y_sin_ella_con_cualquier_url_de_placehold_co(
     producto = client.get("/api/productos").json()[0]
     ruta = f"/api/productos/{producto['id']}"
 
-    client.patch(ruta, json={"imagen_url": "https://cdn.example.com/fotos/lampara.webp"})
+    client.patch(ruta, json={"imagen_url": "https://cdn.example.com/fotos/lampara.webp"}, headers=ADMIN)
     assert meta(client.get(f"/producto/{producto['id']}").text, "og:image") == "https://cdn.example.com/fotos/lampara.webp"
 
     for url in ("HTTPS://PLACEHOLD.CO/600x400", "https://www.placehold.co/600", "http://placehold.co/1x1.png?text=a"):
-        assert client.patch(ruta, json={"imagen_url": url}).status_code == 200
+        assert client.patch(ruta, json={"imagen_url": url}, headers=ADMIN).status_code == 200
         assert 'property="og:image"' not in client.get(f"/producto/{producto['id']}").text, url
 
 
@@ -104,7 +107,7 @@ def test_es_placeholder_compara_el_host():
 
 def test_pagina_de_producto_inexistente_o_inactivo_da_404_con_enlace_a_la_tienda(client):
     chihiros = producto_por_nombre(client, "Chihiros WRGB II 60")
-    client.delete(f"/api/productos/{chihiros['id']}")
+    client.delete(f"/api/productos/{chihiros['id']}", headers=ADMIN)
 
     for ruta in (f"/producto/{chihiros['id']}", "/producto/999999"):
         resp = client.get(ruta)
@@ -138,7 +141,7 @@ def test_interfaz_de_detalle_en_la_tienda(client):
 def test_texto_de_la_bd_se_escapa_en_la_pagina_y_en_el_cliente(client):
     producto = client.get("/api/productos").json()[0]
     nombre = '<script>alert("x")</script> Lámpara "pro"'
-    assert client.patch(f"/api/productos/{producto['id']}", json={"nombre": nombre}).status_code == 200
+    assert client.patch(f"/api/productos/{producto['id']}", json={"nombre": nombre}, headers=ADMIN).status_code == 200
 
     pagina = client.get(f"/producto/{producto['id']}").text
 
@@ -173,7 +176,7 @@ def test_rf18_detalle_devuelve_la_galeria_en_orden(client):
         salida = io.BytesIO()
         Image.new("RGB", (300, 200), color).save(salida, "JPEG")
         archivos.append(("archivos", ("f.jpg", salida.getvalue(), "image/jpeg")))
-    subidas = client.post(f"/api/productos/{producto['id']}/imagenes", files=archivos).json()["imagenes"]
+    subidas = client.post(f"/api/productos/{producto['id']}/imagenes", files=archivos, headers=ADMIN).json()["imagenes"]
 
     detalle = client.get(f"/api/productos/{producto['id']}").json()
 

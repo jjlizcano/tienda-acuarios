@@ -12,17 +12,41 @@ $("token").value = sessionStorage.getItem(CLAVE_TOKEN) || "";
 $("token").addEventListener("input", (e) => sessionStorage.setItem(CLAVE_TOKEN, e.target.value));
 // El inventario completo (con inactivos) exige el token: se recarga al terminar de escribirlo.
 $("token").addEventListener("change", () => {
-  cargarTodo().catch((err) => mostrarToast(err.message, "error"));
+  cargarTodo().catch((err) => mostrarError(err));
   if (!$("panel-pedidos").hidden) cargarPedidos();
   cargarVendedor();
 });
 
-function adminApi(url, opciones = {}) {
+/**
+ * Sin ADMIN_TOKEN en el servidor, toda la administración da 403 (RF-5 CA2). El aviso queda fijo
+ * arriba (el toast se va solo) y ningún formulario se vacía: lo escrito se conserva (RF-5 CA3).
+ */
+function avisarAdminCerrada(mensaje = "") {
+  const aviso = $("aviso-admin");
+  aviso.hidden = !mensaje;
+  // Se vacía y se vuelve a escribir para que el lector de pantalla lo anuncie en cada intento.
+  aviso.textContent = "";
+  if (mensaje) requestAnimationFrame(() => (aviso.textContent = mensaje));
+}
+
+/** Un 403 ya está en #aviso-admin, fijo y visible: no se repite en un toast encima. */
+function mostrarError(err) {
+  if (err.status !== 403) mostrarToast(err.message, "error");
+}
+
+async function adminApi(url, opciones = {}) {
   const token = $("token").value.trim();
-  return api(url, {
-    ...opciones,
-    headers: token ? { "X-Admin-Token": token } : {},
-  });
+  try {
+    const datos = await api(url, {
+      ...opciones,
+      headers: token ? { "X-Admin-Token": token } : {},
+    });
+    avisarAdminCerrada();
+    return datos;
+  } catch (err) {
+    if (err.status === 403) avisarAdminCerrada(err.message);
+    throw err;
+  }
 }
 
 const CAMPO_TABLA = "campo campo-sm";
@@ -70,8 +94,8 @@ function opcionesCategorias(seleccionada) {
 
 async function cargarTodo() {
   estado.categorias = await api("/api/categorias");
+  renderSelectNuevo(); // público: el formulario se puede rellenar aunque el inventario dé 403 (RF-5 CA3)
   estado.productos = await adminApi("/api/productos?incluir_inactivos=true");
-  renderSelectNuevo();
   renderInventario();
   renderCategorias();
   if ($("dialogo-fotos").open) renderDialogoFotos();
@@ -241,7 +265,7 @@ async function desactivarProducto(fila, boton) {
     mostrarToast(`"${nombre}" desactivado: ya no se ve en la tienda`);
     await cargarTodo();
   } catch (err) {
-    mostrarToast(err.message, "error");
+    mostrarError(err);
     boton.disabled = false;
   }
 }
@@ -273,9 +297,9 @@ async function eliminarDefinitivo() {
     mostrarToast(`"${nombre}" eliminado definitivamente`);
   } catch (err) {
     $("dialogo-eliminar").close(); // el toast quedaría detrás del diálogo modal
-    mostrarToast(err.message, "error");
+    mostrarError(err);
     // 404: ya se eliminó desde otra pestaña.
-    if (err.status === 404) await cargarTodo().catch((e) => mostrarToast(e.message, "error"));
+    if (err.status === 404) await cargarTodo().catch((e) => mostrarError(e));
   } finally {
     eliminando = false;
     boton.disabled = false;
@@ -304,7 +328,7 @@ async function reactivarProducto(fila, boton) {
     mostrarToast(`"${p.nombre}" vuelve a estar en la tienda`);
     await cargarTodo();
   } catch (err) {
-    mostrarToast(err.message, "error");
+    mostrarError(err);
     boton.disabled = false;
   }
 }
@@ -338,7 +362,7 @@ async function guardarProducto(fila, boton) {
     mostrarToast(`${p.nombre}: ${p.categoria} · ${cop(p.precio)} · ${p.stock} en stock`);
     await cargarTodo(); // los contadores de categorías pueden cambiar
   } catch (err) {
-    mostrarToast(err.message, "error");
+    mostrarError(err);
     boton.disabled = false;
   }
 }
@@ -1059,7 +1083,7 @@ $("form-nuevo").addEventListener("submit", async (e) => {
   try {
     p = await adminApi("/api/productos", { method: "POST", body: JSON.stringify(datos) });
   } catch (err) {
-    mostrarToast(err.message, "error");
+    mostrarError(err);
     return;
   }
   form.reset();
@@ -1070,7 +1094,7 @@ $("form-nuevo").addEventListener("submit", async (e) => {
   } catch (err) {
     mostrarToast(`Producto "${p.nombre}" creado, pero las fotos no se subieron: ${err.message}`, "error");
   }
-  await cargarTodo().catch((err) => mostrarToast(err.message, "error"));
+  await cargarTodo().catch((err) => mostrarError(err));
 });
 
 // ---------- Categorías ----------
@@ -1087,7 +1111,7 @@ async function renombrarCategoria(item, boton) {
     mostrarToast(`Categoría renombrada a "${c.nombre}"`);
     await cargarTodo();
   } catch (err) {
-    mostrarToast(err.message, "error");
+    mostrarError(err);
     boton.disabled = false;
   }
 }
@@ -1101,7 +1125,7 @@ async function eliminarCategoria(item, boton) {
     mostrarToast(`Categoría "${nombre}" eliminada`);
     await cargarTodo();
   } catch (err) {
-    mostrarToast(err.message, "error");
+    mostrarError(err);
     boton.disabled = false;
   }
 }
@@ -1126,7 +1150,7 @@ $("form-categoria").addEventListener("submit", async (e) => {
     mostrarToast(`Categoría "${c.nombre}" creada`);
     await cargarTodo();
   } catch (err) {
-    mostrarToast(err.message, "error");
+    mostrarError(err);
   }
 });
 
@@ -1178,7 +1202,10 @@ async function cargarVendedor(guardados = []) {
       campo.value = campo.name === "vendedor_tipo" ? "natural" : "";
       campo.disabled = true;
     }
-    aviso.textContent = `No se pueden ver ni editar los datos del vendedor: ${err.message}. Los demás datos se guardan igual.`;
+    // Sin ADMIN_TOKEN en el servidor (403) tampoco se guarda lo demás: el motivo ya está en #aviso-admin.
+    aviso.textContent = err.status === 403
+      ? "No se pueden ver ni editar los datos del vendedor: la administración está cerrada."
+      : `No se pueden ver ni editar los datos del vendedor: ${err.message.replace(/\.$/, "")}. Los demás datos se guardan igual.`;
     aviso.hidden = false;
   }
   rotularVendedor();
@@ -1216,7 +1243,7 @@ $("form-negocio").addEventListener("submit", async (e) => {
     const delVendedor = CAMPOS_VENDEDOR.filter((nombre) => nombre in cambios);
     if (delVendedor.length) await cargarVendedor(delVendedor);
   } catch (err) {
-    mostrarToast(err.message, "error");
+    mostrarError(err);
   } finally {
     boton.disabled = false;
   }
@@ -1236,12 +1263,12 @@ $("form-configuracion").addEventListener("submit", async (e) => {
     $("whatsapp-numero").value = c.whatsapp_numero; // normalizado por el servidor
     mostrarToast(`WhatsApp de la tienda: ${c.whatsapp_numero}`);
   } catch (err) {
-    mostrarToast(err.message, "error");
+    mostrarError(err);
   } finally {
     boton.disabled = false;
   }
 });
 
-cargarTodo().catch((err) => mostrarToast(err.message, "error"));
-cargarConfiguracion().catch((err) => mostrarToast(err.message, "error"));
+cargarTodo().catch((err) => mostrarError(err));
+cargarConfiguracion().catch((err) => mostrarError(err));
 cargarVendedor();

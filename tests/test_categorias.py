@@ -9,6 +9,8 @@ from app.database import SessionLocal, engine
 from app.migraciones import configuracion_alembic
 from app.models import Categoria, PedidoItem, Producto
 
+ADMIN = {"X-Admin-Token": "token-de-prueba"}  # el token ficticio de conftest.py (RF-5 CA2)
+
 TOKEN = "token-de-prueba"
 
 CATEGORIAS_SEMILLA = {
@@ -47,7 +49,7 @@ def test_listar_categorias_como_objetos_ordenados(client):
 
 
 def test_crear_categoria(client):
-    resp = client.post("/api/categorias", json={"nombre": "  Decoración  "})
+    resp = client.post("/api/categorias", json={"nombre": "  Decoración  "}, headers=ADMIN)
 
     assert resp.status_code == 201
     creada = resp.json()
@@ -57,12 +59,12 @@ def test_crear_categoria(client):
 
 def test_crear_categoria_con_nombre_vacio_da_422(client):
     for nombre in ("", "   ", "x"):
-        assert client.post("/api/categorias", json={"nombre": nombre}).status_code == 422
+        assert client.post("/api/categorias", json={"nombre": nombre}, headers=ADMIN).status_code == 422
 
 
 def test_crear_categoria_repetida_da_409_sin_distinguir_mayusculas_ni_tildes(client):
     for nombre in ("Filtros", "filtros", "ILUMINACION"):
-        assert client.post("/api/categorias", json={"nombre": nombre}).status_code == 409
+        assert client.post("/api/categorias", json={"nombre": nombre}, headers=ADMIN).status_code == 409
     assert len(categorias(client)) == len(CATEGORIAS_SEMILLA)
 
 
@@ -72,7 +74,7 @@ def test_crear_categoria_repetida_da_409_sin_distinguir_mayusculas_ni_tildes(cli
 def test_renombrar_categoria_se_refleja_en_sus_productos(client):
     sustratos = id_categoria(client, "Sustratos")
 
-    resp = client.patch(f"/api/categorias/{sustratos}", json={"nombre": "Sustratos y gravas"})
+    resp = client.patch(f"/api/categorias/{sustratos}", json={"nombre": "Sustratos y gravas"}, headers=ADMIN)
 
     assert resp.status_code == 200
     assert resp.json() == {"id": sustratos, "nombre": "Sustratos y gravas"}
@@ -80,15 +82,15 @@ def test_renombrar_categoria_se_refleja_en_sus_productos(client):
 
 
 def test_renombrar_categoria_inexistente_da_404(client):
-    assert client.patch("/api/categorias/99999", json={"nombre": "Nueva"}).status_code == 404
+    assert client.patch("/api/categorias/99999", json={"nombre": "Nueva"}, headers=ADMIN).status_code == 404
 
 
 def test_renombrar_a_nombre_existente_da_409(client):
     sustratos = id_categoria(client, "Sustratos")
 
-    assert client.patch(f"/api/categorias/{sustratos}", json={"nombre": "filtros"}).status_code == 409
+    assert client.patch(f"/api/categorias/{sustratos}", json={"nombre": "filtros"}, headers=ADMIN).status_code == 409
     # Cambiar solo mayúsculas del propio nombre sí se permite.
-    assert client.patch(f"/api/categorias/{sustratos}", json={"nombre": "SUSTRATOS"}).status_code == 200
+    assert client.patch(f"/api/categorias/{sustratos}", json={"nombre": "SUSTRATOS"}, headers=ADMIN).status_code == 200
 
 
 # CA4
@@ -97,14 +99,14 @@ def test_renombrar_a_nombre_existente_da_409(client):
 def test_eliminar_categoria_sin_productos(client):
     peces = id_categoria(client, "Peces")
 
-    assert client.delete(f"/api/categorias/{peces}").status_code == 204
+    assert client.delete(f"/api/categorias/{peces}", headers=ADMIN).status_code == 204
     assert "Peces" not in {c["nombre"] for c in categorias(client)}
 
 
 def test_eliminar_categoria_con_productos_activos_da_409(client):
     filtros = id_categoria(client, "Filtros")
 
-    resp = client.delete(f"/api/categorias/{filtros}")
+    resp = client.delete(f"/api/categorias/{filtros}", headers=ADMIN)
 
     assert resp.status_code == 409
     assert "2 productos" in resp.json()["detail"]
@@ -114,13 +116,13 @@ def test_eliminar_categoria_con_productos_activos_da_409(client):
 def test_eliminar_categoria_con_solo_productos_inactivos_da_409(client):
     acondicionadores = id_categoria(client, "Acondicionadores")
     prime = producto_por_nombre(client, "Seachem Prime 250 ml")
-    client.delete(f"/api/productos/{prime['id']}")  # su único producto queda inactivo
+    client.delete(f"/api/productos/{prime['id']}", headers=ADMIN)  # su único producto queda inactivo
 
-    assert client.delete(f"/api/categorias/{acondicionadores}").status_code == 409
+    assert client.delete(f"/api/categorias/{acondicionadores}", headers=ADMIN).status_code == 409
 
 
 def test_eliminar_categoria_inexistente_da_404(client):
-    assert client.delete("/api/categorias/99999").status_code == 404
+    assert client.delete("/api/categorias/99999", headers=ADMIN).status_code == 404
 
 
 def test_la_bd_tambien_impide_borrar_categorias_con_productos(client):
@@ -157,8 +159,8 @@ def test_producto_con_categoria_inexistente_da_422(client):
 
     crear = client.post("/api/productos", json={
         "nombre": "Producto X", "categoria_id": 99999, "descripcion": "x", "precio": 1000, "stock": 1,
-    })
-    editar = client.patch(f"/api/productos/{prime['id']}", json={"categoria_id": 99999})
+    }, headers=ADMIN)
+    editar = client.patch(f"/api/productos/{prime['id']}", json={"categoria_id": 99999}, headers=ADMIN)
 
     assert (crear.status_code, editar.status_code) == (422, 422)
     assert crear.json()["detail"] == "La categoría no existe"
@@ -168,12 +170,12 @@ def test_mover_producto_a_otra_categoria(client):
     prime = producto_por_nombre(client, "Seachem Prime 250 ml")
     medicamentos = id_categoria(client, "Medicamentos y Tests")
 
-    resp = client.patch(f"/api/productos/{prime['id']}", json={"categoria_id": medicamentos})
+    resp = client.patch(f"/api/productos/{prime['id']}", json={"categoria_id": medicamentos}, headers=ADMIN)
 
     assert resp.status_code == 200
     assert (resp.json()["categoria_id"], resp.json()["categoria"]) == (medicamentos, "Medicamentos y Tests")
     # Acondicionadores queda vacía y ya se puede eliminar.
-    assert client.delete(f"/api/categorias/{id_categoria(client, 'Acondicionadores')}").status_code == 204
+    assert client.delete(f"/api/categorias/{id_categoria(client, 'Acondicionadores')}", headers=ADMIN).status_code == 204
 
 
 # CA7
@@ -184,7 +186,7 @@ def test_filtrar_por_nombre_de_categoria_tambien_tras_renombrar(client):
     esperados = {"Fluval 307 Filtro Canister", "AquaClear 50 Filtro de Mochila"}
 
     antes = {p["nombre"] for p in client.get("/api/productos", params={"categoria": "Filtros"}).json()}
-    client.patch(f"/api/categorias/{filtros}", json={"nombre": "Filtración"})
+    client.patch(f"/api/categorias/{filtros}", json={"nombre": "Filtración"}, headers=ADMIN)
     despues = {p["nombre"] for p in client.get("/api/productos", params={"categoria": "Filtración"}).json()}
 
     assert antes == despues == esperados
