@@ -7,6 +7,8 @@ from PIL import ExifTags, Image
 
 from app.config import MEDIA_DIR
 
+ADMIN = {"X-Admin-Token": "token-de-prueba"}  # el token ficticio de conftest.py (RF-5 CA2)
+
 TOKEN = "token-de-prueba"
 DIR_FOTOS = MEDIA_DIR / "productos"
 
@@ -22,6 +24,7 @@ def un_producto(client) -> dict:
 
 
 def subir(client, producto_id: int, datos: bytes, nombre: str = "foto.jpg", tipo: str = "image/jpeg", **kwargs):
+    kwargs.setdefault("headers", ADMIN)
     return client.post(
         f"/api/productos/{producto_id}/imagen", files={"archivo": (nombre, datos, tipo)}, **kwargs
     )
@@ -181,7 +184,7 @@ def test_no_borra_archivos_fuera_de_la_carpeta_de_fotos(client):
     producto = un_producto(client)
     ajeno = MEDIA_DIR / "ajeno.txt"
     ajeno.write_text("no tocar")
-    client.patch(f"/api/productos/{producto['id']}", json={"imagen_url": "/media/productos/../ajeno.txt"})
+    client.patch(f"/api/productos/{producto['id']}", json={"imagen_url": "/media/productos/../ajeno.txt"}, headers=ADMIN)
 
     assert subir(client, producto["id"], imagen()).status_code == 200
 
@@ -205,7 +208,7 @@ def test_subir_foto_exige_token_si_esta_configurado(client, monkeypatch):
     monkeypatch.setattr("app.main.ADMIN_TOKEN", TOKEN)
     producto = un_producto(client)
 
-    assert subir(client, producto["id"], imagen()).status_code == 401
+    assert subir(client, producto["id"], imagen(), headers={}).status_code == 401  # sin cabecera
     assert subir(client, producto["id"], imagen(), headers={"X-Admin-Token": "otro"}).status_code == 401
     assert subir(client, producto["id"], imagen(), headers={"X-Admin-Token": TOKEN}).status_code == 200
 
@@ -322,6 +325,7 @@ def test_rf17_avif_de_demasiados_pixeles_da_422(client):
 
 
 def subir_varias(client, producto_id: int, archivos: list[tuple[str, bytes, str]], **kwargs):
+    kwargs.setdefault("headers", ADMIN)
     return client.post(
         f"/api/productos/{producto_id}/imagenes",
         files=[("archivos", archivo) for archivo in archivos],
@@ -398,7 +402,7 @@ def test_rf18_eliminar_la_principal_pasa_a_la_siguiente(client):
     producto = un_producto(client)
     primera, segunda = subir_varias(client, producto["id"], [jpg(), jpg()]).json()["imagenes"]
 
-    resp = client.delete(f"/api/productos/{producto['id']}/imagenes/{primera['id']}")
+    resp = client.delete(f"/api/productos/{producto['id']}/imagenes/{primera['id']}", headers=ADMIN)
 
     assert resp.status_code == 204
     actual = un_producto(client)
@@ -413,7 +417,7 @@ def test_rf18_eliminar_la_ultima_vuelve_al_placeholder(client):
     producto = un_producto(client)
     (foto,) = subir_varias(client, producto["id"], [jpg()]).json()["imagenes"]
 
-    assert client.delete(f"/api/productos/{producto['id']}/imagenes/{foto['id']}").status_code == 204
+    assert client.delete(f"/api/productos/{producto['id']}/imagenes/{foto['id']}", headers=ADMIN).status_code == 204
 
     actual = un_producto(client)
     assert actual["imagenes"] == []
@@ -425,9 +429,9 @@ def test_rf18_foto_de_otro_producto_o_inexistente_da_404(client):
     uno, otro = client.get("/api/productos").json()[:2]
     (foto,) = subir_varias(client, uno["id"], [jpg()]).json()["imagenes"]
 
-    assert client.delete(f"/api/productos/{otro['id']}/imagenes/{foto['id']}").status_code == 404
-    assert client.delete(f"/api/productos/{uno['id']}/imagenes/999999").status_code == 404
-    assert client.delete(f"/api/productos/999999/imagenes/{foto['id']}").status_code == 404
+    assert client.delete(f"/api/productos/{otro['id']}/imagenes/{foto['id']}", headers=ADMIN).status_code == 404
+    assert client.delete(f"/api/productos/{uno['id']}/imagenes/999999", headers=ADMIN).status_code == 404
+    assert client.delete(f"/api/productos/999999/imagenes/{foto['id']}", headers=ADMIN).status_code == 404
     assert subir_varias(client, 999_999, [jpg()]).status_code == 404
     assert len(un_producto(client)["imagenes"]) == 1  # no se borró nada
 
@@ -438,7 +442,7 @@ def test_rf18_galeria_exige_token_si_esta_configurado(client, monkeypatch):
     monkeypatch.setattr("app.main.ADMIN_TOKEN", TOKEN)
     ruta_foto = f"/api/productos/{producto['id']}/imagenes/{foto['id']}"
 
-    assert subir_varias(client, producto["id"], [jpg()]).status_code == 401
+    assert subir_varias(client, producto["id"], [jpg()], headers={}).status_code == 401  # sin cabecera
     assert subir_varias(client, producto["id"], [jpg()], headers={"X-Admin-Token": "otro"}).status_code == 401
     assert client.delete(ruta_foto).status_code == 401
     # RF-19: reordenar también es de admin.
@@ -467,7 +471,7 @@ def test_rf18_patch_imagen_url_borra_el_archivo_de_la_principal_anterior(client)
     primera, segunda = subir_varias(client, producto["id"], [jpg(), jpg()]).json()["imagenes"]
     externa = "https://cdn.example.com/fotos/lampara.webp"
 
-    actual = client.patch(f"/api/productos/{producto['id']}", json={"imagen_url": externa}).json()
+    actual = client.patch(f"/api/productos/{producto['id']}", json={"imagen_url": externa}, headers=ADMIN).json()
 
     assert actual["imagen_url"] == externa
     assert [f["url"] for f in actual["imagenes"]] == [externa, segunda["url"]]
@@ -481,12 +485,12 @@ def test_rf18_patch_con_placeholder_quita_la_principal(client):
     primera, segunda = subir_varias(client, producto["id"], [jpg(), jpg()]).json()["imagenes"]
     ruta = f"/api/productos/{producto['id']}"
 
-    actual = client.patch(ruta, json={"imagen_url": "https://placehold.co/600x400"}).json()
+    actual = client.patch(ruta, json={"imagen_url": "https://placehold.co/600x400"}, headers=ADMIN).json()
     assert actual["imagenes"] == [segunda] and actual["imagen_url"] == segunda["url"]
     assert not (DIR_FOTOS / primera["url"].removeprefix("/media/productos/")).exists()
 
     # Sin fotos, imagen_url guarda el placeholder enviado.
-    actual = client.patch(ruta, json={"imagen_url": "https://placehold.co/1x1"}).json()
+    actual = client.patch(ruta, json={"imagen_url": "https://placehold.co/1x1"}, headers=ADMIN).json()
     assert actual["imagenes"] == [] and actual["imagen_url"] == "https://placehold.co/1x1"
 
 
@@ -495,9 +499,10 @@ def test_rf18_crear_producto_con_url_la_registra_como_principal(client):
     base = {"categoria_id": categoria, "descripcion": "x", "precio": 1000, "stock": 1}
 
     con_url = client.post(
-        "/api/productos", json={**base, "nombre": "Con foto", "imagen_url": "https://cdn.example.com/a.webp"}
+        "/api/productos", json={**base, "nombre": "Con foto", "imagen_url": "https://cdn.example.com/a.webp"},
+        headers=ADMIN,
     ).json()
-    sin_url = client.post("/api/productos", json={**base, "nombre": "Sin foto"}).json()
+    sin_url = client.post("/api/productos", json={**base, "nombre": "Sin foto"}, headers=ADMIN).json()
 
     assert [f["url"] for f in con_url["imagenes"]] == ["https://cdn.example.com/a.webp"]
     assert sin_url["imagenes"] == [] and sin_url["imagen_url"].startswith("https://placehold.co/")
@@ -529,6 +534,7 @@ def test_rf18_interfaz_admin_para_la_galeria(client):
 
 
 def reordenar(client, producto_id: int, imagen_ids: list[int], **kwargs):
+    kwargs.setdefault("headers", ADMIN)
     return client.put(f"/api/productos/{producto_id}/imagenes/orden", json={"imagen_ids": imagen_ids}, **kwargs)
 
 
@@ -606,7 +612,7 @@ def test_rf19_producto_inexistente_da_404_y_sin_fotos_acepta_lista_vacia(client)
 def test_rf19_reordenar_un_producto_inactivo(client):
     producto = un_producto(client)
     a, b = subir_varias(client, producto["id"], [jpg(), jpg()]).json()["imagenes"]
-    client.delete(f"/api/productos/{producto['id']}")
+    client.delete(f"/api/productos/{producto['id']}", headers=ADMIN)
 
     assert reordenar(client, producto["id"], [b["id"], a["id"]]).json()["imagen_url"] == b["url"]
 
@@ -805,7 +811,8 @@ def test_rf22_editar_nombre_y_descripcion_conserva_stock_y_fotos(client):
     assert client.post("/api/pedidos", json=pedido).status_code == 201
 
     resp = client.patch(
-        f"/api/productos/{producto['id']}", json={"nombre": "Nombre nuevo", "descripcion": "Descripción nueva."}
+        f"/api/productos/{producto['id']}", json={"nombre": "Nombre nuevo", "descripcion": "Descripción nueva."},
+        headers=ADMIN,
     )
 
     assert resp.status_code == 200
@@ -819,7 +826,7 @@ def test_rf22_editar_nombre_y_descripcion_conserva_stock_y_fotos(client):
 def test_rf22_nombre_repetido_da_409_sin_cambiar_nada(client):
     uno, otro = client.get("/api/productos").json()[:2]
 
-    resp = client.patch(f"/api/productos/{uno['id']}", json={"nombre": otro["nombre"], "descripcion": "No debe quedar."})
+    resp = client.patch(f"/api/productos/{uno['id']}", json={"nombre": otro["nombre"], "descripcion": "No debe quedar."}, headers=ADMIN)
 
     assert resp.status_code == 409
     assert resp.json()["detail"] == "Ya existe un producto con ese nombre"

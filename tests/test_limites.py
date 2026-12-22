@@ -8,6 +8,8 @@ from app import limites, main
 from app.limites import PEDIDOS, TOKEN_FALLIDO, Limite
 from app.main import app
 
+ADMIN = {"X-Admin-Token": "token-de-prueba"}  # el token ficticio de conftest.py (RF-5 CA2)
+
 TOKEN = "token-de-prueba"
 IP_A, IP_B = "203.0.113.1", "203.0.113.2"  # rangos de documentación
 IP_PROXY = "172.18.0.2"  # el proxy dentro de la red de Docker
@@ -172,7 +174,7 @@ def test_en_ipv6_el_limite_es_por_red_64(client):
     ],
 )
 def test_un_id_enorme_en_la_ruta_da_404(client, numero, metodo, ruta):
-    r = client.request(metodo.upper(), ruta.format(numero), json={} if metodo == "patch" else None)
+    r = client.request(metodo.upper(), ruta.format(numero), json={} if metodo == "patch" else None, headers=ADMIN)
     assert r.status_code == 404
 
 
@@ -190,7 +192,7 @@ def test_un_producto_id_enorme_en_el_pedido_da_400(client):
 
 
 def test_una_categoria_id_enorme_da_422(client):
-    r = client.patch("/api/productos/1", json={"categoria_id": ENORME})
+    r = client.patch("/api/productos/1", json={"categoria_id": ENORME}, headers=ADMIN)
     assert r.status_code == 422
     assert r.json()["detail"] == "La categoría no existe"
 
@@ -220,7 +222,7 @@ def test_mas_de_99_por_producto_da_422_sin_descontar(client, cantidades):
 
 
 def test_99_repartidas_en_lineas_se_admiten(client):
-    client.patch("/api/productos/1", json={"stock": 200})
+    client.patch("/api/productos/1", json={"stock": 200}, headers=ADMIN)
     cuerpo = pedido(50, 49)
     cuerpo["items"].append({"producto_id": 2, "cantidad": 1})  # el tope es por producto
     r = client.post("/api/pedidos", json=cuerpo)
@@ -248,8 +250,8 @@ def test_textos_en_blanco_de_un_producto(client, campo, valor, esperado):
     antes = client.get("/api/productos/1").json()
     total = len(client.get("/api/productos").json())
     nuevo = {"nombre": "Nuevo", "categoria_id": 1, "descripcion": "x", "precio": 1, "stock": 1}
-    assert mensaje(client.post("/api/productos", json={**nuevo, campo: valor})) == esperado
-    assert mensaje(client.patch("/api/productos/1", json={campo: valor})) == esperado
+    assert mensaje(client.post("/api/productos", json={**nuevo, campo: valor}, headers=ADMIN)) == esperado
+    assert mensaje(client.patch("/api/productos/1", json={campo: valor}, headers=ADMIN)) == esperado
     assert client.get("/api/productos/1").json() == antes
     assert len(client.get("/api/productos").json()) == total
 
@@ -257,9 +259,9 @@ def test_textos_en_blanco_de_un_producto(client, campo, valor, esperado):
 def test_nombre_de_categoria_en_blanco(client):
     antes = client.get("/api/categorias").json()
     esperado = "El nombre de la categoría no puede quedar en blanco"
-    assert mensaje(client.post("/api/categorias", json={"nombre": "  "})) == esperado
+    assert mensaje(client.post("/api/categorias", json={"nombre": "  "}, headers=ADMIN)) == esperado
     ruta = f"/api/categorias/{antes[0]['id']}"
-    assert mensaje(client.patch(ruta, json={"nombre": "  "})) == esperado
+    assert mensaje(client.patch(ruta, json={"nombre": "  "}, headers=ADMIN)) == esperado
     assert client.get("/api/categorias").json() == antes
 
 
@@ -280,8 +282,8 @@ def test_texto_demasiado_largo_de_un_producto(client, campo, maximo):
     largo = "a" * (maximo + 1)
     antes = client.get("/api/productos/1").json()
     for r in (
-        client.post("/api/productos", json={**nuevo, campo: largo}),
-        client.patch("/api/productos/1", json={campo: largo}),
+        client.post("/api/productos", json={**nuevo, campo: largo}, headers=ADMIN),
+        client.patch("/api/productos/1", json={campo: largo}, headers=ADMIN),
     ):
         assert r.status_code == 422
         error = r.json()["detail"][0]
@@ -290,4 +292,4 @@ def test_texto_demasiado_largo_de_un_producto(client, campo, maximo):
     assert client.get("/api/productos/1").json() == antes
     # Los espacios de los extremos se recortan antes de medir.
     justo = f"  {'a' * maximo}  "
-    assert client.patch("/api/productos/1", json={campo: justo}).status_code == 200
+    assert client.patch("/api/productos/1", json={campo: justo}, headers=ADMIN).status_code == 200

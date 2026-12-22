@@ -11,6 +11,7 @@ from app.migraciones import configuracion_alembic
 from app.models import Configuracion, PedidoItem, Producto
 
 TOKEN = "token-de-prueba"
+ADMIN = {"X-Admin-Token": TOKEN}  # el token ficticio de conftest.py (RF-5 CA2)
 NUMERO = "573000000000"  # el que fija conftest.py en WHATSAPP_NUMBER
 NEGOCIO = {
     "direccion": "Calle Ejemplo 123, Ciudad Ficticia",
@@ -27,6 +28,7 @@ def configuracion(client) -> dict:
 
 
 def guardar(client, datos: dict, **kwargs):
+    kwargs.setdefault("headers", ADMIN)
     return client.patch("/api/configuracion", json=datos, **kwargs)
 
 
@@ -79,7 +81,7 @@ def test_patch_sin_datos_o_con_null_da_422(client, cuerpo):
 def test_patch_de_datos_exige_token_si_esta_configurado(client, monkeypatch):
     monkeypatch.setattr("app.main.ADMIN_TOKEN", TOKEN)
 
-    assert guardar(client, NEGOCIO).status_code == 401
+    assert guardar(client, NEGOCIO, headers={}).status_code == 401  # sin cabecera
     assert configuracion(client)["direccion"] == ""
     assert guardar(client, NEGOCIO, headers={"X-Admin-Token": TOKEN}).status_code == 200
 

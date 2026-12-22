@@ -136,12 +136,15 @@ def test_la_ruta_privada_exige_el_token(client, con_token):
     assert client.get("/api/configuracion/vendedor", headers={"X-Admin-Token": "otro"}).status_code == 401
 
 
-def test_sin_admin_token_la_ruta_privada_da_403_y_lo_demas_funciona(client):
+def test_sin_admin_token_la_ruta_privada_da_403_y_lo_publico_funciona(client, monkeypatch):
+    monkeypatch.setattr("app.main.ADMIN_TOKEN", "")
     respuesta = client.get("/api/configuracion/vendedor")
 
     assert respuesta.status_code == 403
     assert "ADMIN_TOKEN" in respuesta.json()["detail"] and "vendedor" in respuesta.json()["detail"]
-    assert client.patch("/api/configuracion", json={"horario": "de prueba"}).status_code == 200
+    # RF-5 CA2: sin ADMIN_TOKEN tampoco se cambia el resto de la configuración; leerla sigue siendo público.
+    assert client.patch("/api/configuracion", json={"horario": "de prueba"}).status_code == 403
+    assert client.get("/api/configuracion").json()["horario"] == ""
 
 
 @pytest.mark.parametrize(
@@ -201,7 +204,10 @@ def test_el_nit_solo_aparece_en_terminos(client, monkeypatch, token):
     respuestas["PATCH con error"] = guardar(client, {"vendedor_tipo": "otra"})
     respuestas["PATCH con nulo"] = guardar(client, {**datos, "horario": None})  # el 422 repite el cuerpo
     respuestas["PATCH con nombre largo"] = guardar(client, {"vendedor_nombre": NOMBRE * 20})
-    assert [respuestas[n].status_code for n in ("PATCH con nulo", "PATCH con nombre largo")] == [422, 422]
+    # Sin ADMIN_TOKEN el 403 llega antes que la validación (RF-5 CA2); con él, el 422 que repite el cuerpo.
+    assert [respuestas[n].status_code for n in ("PATCH con nulo", "PATCH con nombre largo")] == (
+        [422, 422] if token else [403, 403]
+    )
     respuestas["PATCH sin token"] = client.patch("/api/configuracion", json={"horario": "de prueba"})
     respuestas["pedido"] = client.post("/api/pedidos", json={
         "cliente": "Cliente de Prueba", "telefono": "3000000000", "autoriza_datos": True,

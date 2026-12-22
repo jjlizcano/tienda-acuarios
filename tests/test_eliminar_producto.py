@@ -11,6 +11,8 @@ from app.database import SessionLocal, engine
 from app.migraciones import configuracion_alembic
 from app.models import PedidoItem, Producto, ProductoImagen
 
+ADMIN = {"X-Admin-Token": "token-de-prueba"}  # el token ficticio de conftest.py (RF-5 CA2)
+
 TOKEN = "token-de-prueba"
 DIR_FOTOS = MEDIA_DIR / "productos"
 
@@ -38,7 +40,7 @@ def test_eliminar_desactiva_sin_borrar_la_fila(client):
     prime = producto_por_nombre(client, "Seachem Prime 250 ml")
     assert prime["activo"] is True
 
-    resp = client.delete(f"/api/productos/{prime['id']}")
+    resp = client.delete(f"/api/productos/{prime['id']}", headers=ADMIN)
 
     assert resp.status_code == 204
     assert resp.content == b""
@@ -51,15 +53,15 @@ def test_eliminar_desactiva_sin_borrar_la_fila(client):
 def test_eliminar_dos_veces_sigue_dando_204(client):
     prime = producto_por_nombre(client, "Seachem Prime 250 ml")
 
-    assert client.delete(f"/api/productos/{prime['id']}").status_code == 204
-    assert client.delete(f"/api/productos/{prime['id']}").status_code == 204
+    assert client.delete(f"/api/productos/{prime['id']}", headers=ADMIN).status_code == 204
+    assert client.delete(f"/api/productos/{prime['id']}", headers=ADMIN).status_code == 204
 
 
 # CA2
 
 
 def test_eliminar_inexistente_da_404(client):
-    assert client.delete("/api/productos/99999").status_code == 404
+    assert client.delete("/api/productos/99999", headers=ADMIN).status_code == 404
 
 
 def test_eliminar_exige_token_si_esta_configurado(client, monkeypatch):
@@ -80,7 +82,7 @@ def test_eliminar_exige_token_si_esta_configurado(client, monkeypatch):
 
 def test_catalogo_publico_oculta_inactivos_tambien_al_filtrar_y_buscar(client):
     prime = producto_por_nombre(client, "Seachem Prime 250 ml")
-    client.delete(f"/api/productos/{prime['id']}")
+    client.delete(f"/api/productos/{prime['id']}", headers=ADMIN)
 
     assert "Seachem Prime 250 ml" not in nombres_catalogo(client)
     assert nombres_catalogo(client, categoria="Acondicionadores") == set()
@@ -93,7 +95,7 @@ def test_catalogo_publico_oculta_inactivos_tambien_al_filtrar_y_buscar(client):
 
 def test_pedido_con_producto_inactivo_da_400(client):
     prime = producto_por_nombre(client, "Seachem Prime 250 ml")
-    client.delete(f"/api/productos/{prime['id']}")
+    client.delete(f"/api/productos/{prime['id']}", headers=ADMIN)
 
     resp = crear_pedido(client, prime["id"])
 
@@ -110,7 +112,7 @@ def test_pedidos_anteriores_conservan_sus_lineas(client):
     prime = producto_por_nombre(client, "Seachem Prime 250 ml")
     pedido = crear_pedido(client, prime["id"], cantidad=2).json()
 
-    client.delete(f"/api/productos/{prime['id']}")
+    client.delete(f"/api/productos/{prime['id']}", headers=ADMIN)
 
     with SessionLocal() as db:
         items = db.scalars(select(PedidoItem).where(PedidoItem.pedido_id == pedido["id"])).all()
@@ -124,9 +126,9 @@ def test_pedidos_anteriores_conservan_sus_lineas(client):
 
 def test_admin_lista_inactivos_marcados(client):
     prime = producto_por_nombre(client, "Seachem Prime 250 ml")
-    client.delete(f"/api/productos/{prime['id']}")
+    client.delete(f"/api/productos/{prime['id']}", headers=ADMIN)
 
-    productos = client.get("/api/productos", params={"incluir_inactivos": True}).json()
+    productos = client.get("/api/productos", params={"incluir_inactivos": True}, headers=ADMIN).json()
 
     assert len(productos) == 8
     estados = {p["nombre"]: p["activo"] for p in productos}
@@ -145,9 +147,9 @@ def test_listar_inactivos_exige_token_si_esta_configurado(client, monkeypatch):
 
 def test_reactivar_producto(client):
     prime = producto_por_nombre(client, "Seachem Prime 250 ml")
-    client.delete(f"/api/productos/{prime['id']}")
+    client.delete(f"/api/productos/{prime['id']}", headers=ADMIN)
 
-    resp = client.patch(f"/api/productos/{prime['id']}", json={"activo": True})
+    resp = client.patch(f"/api/productos/{prime['id']}", json={"activo": True}, headers=ADMIN)
 
     assert resp.status_code == 200
     assert resp.json()["activo"] is True
@@ -197,7 +199,7 @@ def subir_fotos(client, producto_id: int, cantidad: int = 2) -> list[str]:
     salida = io.BytesIO()
     Image.new("RGB", (40, 40), (10, 120, 200)).save(salida, "JPEG")
     archivos = [("archivos", (f"{n}.jpg", salida.getvalue(), "image/jpeg")) for n in range(cantidad)]
-    resp = client.post(f"/api/productos/{producto_id}/imagenes", files=archivos)
+    resp = client.post(f"/api/productos/{producto_id}/imagenes", files=archivos, headers=ADMIN)
     assert resp.status_code == 200
     return [f["url"] for f in resp.json()["imagenes"]]
 
@@ -212,6 +214,7 @@ def filas_de_fotos(producto_id: int) -> list[ProductoImagen]:
 
 
 def eliminar_definitivo(client, producto_id: int, **kwargs):
+    kwargs.setdefault("headers", ADMIN)
     return client.delete(f"/api/productos/{producto_id}/definitivo", **kwargs)
 
 
@@ -219,7 +222,7 @@ def test_definitivo_borra_producto_fotos_y_archivos(client):
     prime = producto_por_nombre(client, "Seachem Prime 250 ml")
     urls = subir_fotos(client, prime["id"])
     assert all(archivo(u).is_file() for u in urls)
-    client.delete(f"/api/productos/{prime['id']}")  # desde /admin se llega con el producto inactivo
+    client.delete(f"/api/productos/{prime['id']}", headers=ADMIN)  # desde /admin se llega con el producto inactivo
 
     resp = eliminar_definitivo(client, prime["id"])
 
@@ -227,7 +230,7 @@ def test_definitivo_borra_producto_fotos_y_archivos(client):
     assert resp.content == b""
     with SessionLocal() as db:
         assert db.get(Producto, prime["id"]) is None
-    todos = client.get("/api/productos", params={"incluir_inactivos": True}).json()
+    todos = client.get("/api/productos", params={"incluir_inactivos": True}, headers=ADMIN).json()
     assert prime["id"] not in {p["id"] for p in todos}
     assert len(todos) == 7
     assert filas_de_fotos(prime["id"]) == []
@@ -238,7 +241,7 @@ def test_definitivo_tolera_archivos_que_ya_no_existen(client):
     prime = producto_por_nombre(client, "Seachem Prime 250 ml")
     perdida, presente = subir_fotos(client, prime["id"])
     archivo(perdida).unlink()
-    client.delete(f"/api/productos/{prime['id']}")
+    client.delete(f"/api/productos/{prime['id']}", headers=ADMIN)
 
     assert eliminar_definitivo(client, prime["id"]).status_code == 204
     assert not archivo(presente).exists()
@@ -247,8 +250,8 @@ def test_definitivo_tolera_archivos_que_ya_no_existen(client):
 def test_definitivo_no_borra_archivos_que_usa_otro_producto(client):
     prime, otro = client.get("/api/productos").json()[:2]
     compartida, propia = subir_fotos(client, prime["id"])
-    assert client.patch(f"/api/productos/{otro['id']}", json={"imagen_url": compartida}).status_code == 200
-    client.delete(f"/api/productos/{prime['id']}")
+    assert client.patch(f"/api/productos/{otro['id']}", json={"imagen_url": compartida}, headers=ADMIN).status_code == 200
+    client.delete(f"/api/productos/{prime['id']}", headers=ADMIN)
 
     assert eliminar_definitivo(client, prime["id"]).status_code == 204
 
@@ -260,7 +263,7 @@ def test_definitivo_con_pedidos_da_409_sin_borrar_nada(client):
     prime = producto_por_nombre(client, "Seachem Prime 250 ml")
     urls = subir_fotos(client, prime["id"])
     pedido = crear_pedido(client, prime["id"]).json()
-    client.delete(f"/api/productos/{prime['id']}")
+    client.delete(f"/api/productos/{prime['id']}", headers=ADMIN)
 
     resp = eliminar_definitivo(client, prime["id"])
 
@@ -284,10 +287,10 @@ def test_definitivo_inexistente_da_404(client):
 def test_definitivo_exige_token_si_esta_configurado(client, monkeypatch):
     prime = producto_por_nombre(client, "Seachem Prime 250 ml")
     urls = subir_fotos(client, prime["id"])
-    client.delete(f"/api/productos/{prime['id']}")
+    client.delete(f"/api/productos/{prime['id']}", headers=ADMIN)
     monkeypatch.setattr("app.main.ADMIN_TOKEN", TOKEN)
 
-    sin_token = eliminar_definitivo(client, prime["id"])
+    sin_token = eliminar_definitivo(client, prime["id"], headers={})  # sin cabecera
     token_malo = eliminar_definitivo(client, prime["id"], headers={"X-Admin-Token": "otro"})
     assert (sin_token.status_code, token_malo.status_code) == (401, 401)
     with SessionLocal() as db:
@@ -300,7 +303,7 @@ def test_definitivo_exige_token_si_esta_configurado(client, monkeypatch):
 
 def test_definitivo_libera_el_nombre(client):
     prime = producto_por_nombre(client, "Seachem Prime 250 ml")
-    client.delete(f"/api/productos/{prime['id']}")
+    client.delete(f"/api/productos/{prime['id']}", headers=ADMIN)
     assert eliminar_definitivo(client, prime["id"]).status_code == 204
 
     resp = client.post("/api/productos", json={
@@ -309,7 +312,7 @@ def test_definitivo_libera_el_nombre(client):
         "descripcion": "Otra vez en catálogo.",
         "precio": 1000,
         "stock": 1,
-    })
+    }, headers=ADMIN)
 
     assert resp.status_code == 201
 
@@ -413,12 +416,12 @@ def test_definitivo_no_reutiliza_el_id(client):
             "descripcion": "De prueba.",
             "precio": 1000,
             "stock": 1,
-        })
+        }, headers=ADMIN)
         assert resp.status_code == 201
         return resp.json()["id"]
 
     primero = crear("Producto efímero")  # el id más alto: el que SQLite reutilizaría
-    client.delete(f"/api/productos/{primero}")
+    client.delete(f"/api/productos/{primero}", headers=ADMIN)
     assert eliminar_definitivo(client, primero).status_code == 204
 
     assert crear("Producto siguiente") > primero

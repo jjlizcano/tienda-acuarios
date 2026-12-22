@@ -11,6 +11,8 @@ from sqlalchemy import update
 from app.database import SessionLocal
 from app.models import Pedido
 
+ADMIN = {"X-Admin-Token": "token-de-prueba"}  # el token ficticio de conftest.py (RF-5 CA2)
+
 NS = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9"}
 
 
@@ -56,7 +58,7 @@ def test_sitemap_lista_la_tienda_y_los_productos_activos(client, monkeypatch):
 
 def test_sitemap_no_incluye_productos_inactivos(client):
     producto = client.get("/api/productos").json()[0]
-    assert client.delete(f"/api/productos/{producto['id']}").status_code == 204
+    assert client.delete(f"/api/productos/{producto['id']}", headers=ADMIN).status_code == 204
 
     urls = urls_del_sitemap(client.get("/sitemap.xml").text)
 
@@ -178,7 +180,7 @@ def test_json_ld_del_producto_solo_con_datos_de_la_tienda(client, monkeypatch):
 
 def test_json_ld_con_foto_y_agotado(client):
     ruta = "/api/productos/1"
-    assert client.patch(ruta, json={"imagen_url": "https://cdn.example.com/foto.webp", "stock": 0}).status_code == 200
+    assert client.patch(ruta, json={"imagen_url": "https://cdn.example.com/foto.webp", "stock": 0}, headers=ADMIN).status_code == 200
 
     datos = datos_del_producto(client, 1)
 
@@ -189,9 +191,9 @@ def test_json_ld_con_foto_y_agotado(client):
 def test_json_ld_no_puede_cerrar_el_script(client):
     nombre = "Kit </script><script>alert(1)</script> <!-- & más"
     descripcion = 'Con "comillas", \\ barra y </ScRiPt ><img src=x onerror=alert(1)>'
-    categoria = client.post("/api/categorias", json={"nombre": "</script> & <!--"}).json()
+    categoria = client.post("/api/categorias", json={"nombre": "</script> & <!--"}, headers=ADMIN).json()
     cambios = {"nombre": nombre, "descripcion": descripcion, "categoria_id": categoria["id"]}
-    assert client.patch("/api/productos/1", json=cambios).status_code == 200
+    assert client.patch("/api/productos/1", json=cambios, headers=ADMIN).status_code == 200
 
     pagina = client.get("/producto/1").text
 
@@ -203,7 +205,7 @@ def test_json_ld_no_puede_cerrar_el_script(client):
 
 
 def test_la_disponibilidad_cuenta_el_stock_de_los_pedidos_caducados(client):
-    assert client.patch("/api/productos/1", json={"stock": 1}).status_code == 200
+    assert client.patch("/api/productos/1", json={"stock": 1}, headers=ADMIN).status_code == 200
     pedido = {
         "cliente": "Cliente de Prueba",
         "telefono": "3000000000",
