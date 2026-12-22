@@ -429,13 +429,17 @@ const ACCIONES_PEDIDO = {
   caducado: [["confirmado", "Confirmar y volver a reservar", "btn-primario"]],
 };
 
+// RF-29: estados en los que se pueden borrar el nombre y el teléfono (ANONIMIZABLES en app/pedidos.py).
+// Un pedido entregado es una venta y conserva sus datos.
+const PEDIDO_ANONIMIZABLE = new Set(["cancelado", "caducado", "anterior"]);
+
 const NOTAS_PEDIDO = {
   caducado: "Pasaron 12 horas sin confirmarlo y su stock volvió al inventario.",
   anterior: "Es anterior al control de estados: no caduca, no cambia de estado ni mueve el stock.",
 };
 
 let idPedidoAbierto = null;
-let cambiandoPedido = false; // con el PATCH en curso, no se envía otro
+let cambiandoPedido = false; // con un PATCH o un borrado de datos en curso, no se envía otro
 
 const fechaHora = (iso) => new Date(iso).toLocaleString("es-CO", { dateStyle: "medium", timeStyle: "short" });
 
@@ -477,8 +481,9 @@ function renderPedido(p) {
   const dato = (rotulo, valor) => `<p><span class="meta">${rotulo}:</span> ${valor}</p>`;
   $("detalle-pedido").innerHTML = `
     <div class="space-y-1 wrap-anywhere text-sm">
-      ${dato("Cliente", escaparHTML(p.cliente))}
-      ${dato("Teléfono", escaparHTML(p.telefono))}
+      ${p.anonimizado_en
+        ? dato("Cliente", `Datos eliminados el ${fechaHora(p.anonimizado_en)}`)
+        : `${dato("Cliente", escaparHTML(p.cliente))}${p.telefono ? dato("Teléfono", escaparHTML(p.telefono)) : ""}`}
       ${dato("Creado", fechaHora(p.creado_en))}
       ${p.caduca_en ? dato("Caduca", fechaHora(p.caduca_en)) : ""}
       ${dato("Autorización de datos", p.autorizacion_en
@@ -486,6 +491,7 @@ function renderPedido(p) {
         : "no registrada")}
     </div>
     ${NOTAS_PEDIDO[p.estado] ? `<p class="meta mt-3 text-sm">${NOTAS_PEDIDO[p.estado]}</p>` : ""}
+    ${p.anonimizado_en ? `<p class="meta mt-3 text-sm">Se borraron el nombre y el teléfono del cliente; el pedido se conserva como registro y ya no cambia de estado.</p>` : ""}
     <ul class="lista separado mt-4 text-sm">
       ${p.items.map((i) => `
       <li class="flex justify-between gap-3 py-2">
@@ -494,8 +500,15 @@ function renderPedido(p) {
       </li>`).join("")}
     </ul>
     <p class="separado num flex justify-between pt-3 font-bold"><span>Total</span><span>${cop(p.total)}</span></p>`;
-  $("acciones-pedido").innerHTML = (ACCIONES_PEDIDO[p.estado] ?? []).map(([nuevo, texto, clase]) =>
-    `<button type="button" data-estado="${nuevo}" class="btn ${clase}">${texto}</button>`).join("");
+  // Un pedido anonimizado ya no cambia de estado (RF-29 CA5): sin botones.
+  const acciones = p.anonimizado_en ? [] : (ACCIONES_PEDIDO[p.estado] ?? []);
+  $("acciones-pedido").innerHTML = [
+    ...(!p.anonimizado_en && PEDIDO_ANONIMIZABLE.has(p.estado)
+      ? ['<button type="button" data-anonimizar class="btn btn-peligro">Borrar datos del cliente</button>']
+      : []),
+    ...acciones.map(([nuevo, texto, clase]) =>
+      `<button type="button" data-estado="${nuevo}" class="btn ${clase}">${texto}</button>`),
+  ].join("");
 }
 
 /** Pide el pedido al servidor y lo pinta; una respuesta de otro pedido ya cerrado se descarta. */
@@ -522,10 +535,15 @@ async function cambiarPedido(nuevo) {
   const id = idPedidoAbierto;
   if (cambiandoPedido) return;
   if (nuevo === "cancelado" && !confirm(`¿Cancelar el pedido #${id}? Su stock vuelve al inventario y no se puede deshacer.`)) return;
+  if (nuevo === "anonimizar" && !confirm(
+    `¿Borrar el nombre y el teléfono del cliente del pedido #${id}? El pedido se conserva sin sus datos. Esta acción no se puede deshacer.`,
+  )) return;
   cambiandoPedido = true;
   mostrarErrorPedido();
   try {
-    const p = await adminApi(`/api/pedidos/${id}`, { method: "PATCH", body: JSON.stringify({ estado: nuevo }) });
+    const p = nuevo === "anonimizar"
+      ? await adminApi(`/api/pedidos/${id}/anonimizar`, { method: "POST" })
+      : await adminApi(`/api/pedidos/${id}`, { method: "PATCH", body: JSON.stringify({ estado: nuevo }) });
     if (id === idPedidoAbierto) renderPedido(p);
   } catch (err) {
     if (id === idPedidoAbierto) mostrarErrorPedido(err.message);
@@ -544,6 +562,7 @@ $("lista-pedidos").addEventListener("click", (e) => {
 
 $("dialogo-pedido").addEventListener("click", (e) => {
   if (e.target.closest("[data-cerrar-pedido]")) return $("dialogo-pedido").close();
+  if (e.target.closest("[data-anonimizar]")) return cambiarPedido("anonimizar");
   const accion = e.target.closest("[data-estado]");
   if (accion) cambiarPedido(accion.dataset.estado);
 });

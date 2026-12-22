@@ -29,6 +29,16 @@ ORIGENES = {
 }
 
 
+# RF-29: estados cuyos datos personales se pueden borrar. Un `entregado` es una venta y se conserva.
+ANONIMIZABLES = (CANCELADO, CADUCADO, ANTERIOR)
+DATOS_ELIMINADOS = "Datos eliminados"
+MOTIVOS_SIN_ANONIMIZAR = {
+    PENDIENTE: "Cancela el pedido antes de borrar sus datos",
+    CONFIRMADO: "Cancela el pedido antes de borrar sus datos",
+    ENTREGADO: "Es una venta: sus datos se conservan el tiempo que exija la ley",
+}
+
+
 class CambioNoPermitido(Exception):
     """El pedido no admite ese cambio desde su estado actual, o no alcanza el stock."""
 
@@ -38,9 +48,15 @@ def ahora() -> datetime:
 
 
 def _cambiar(db: Session, pedido_id: int, origen: str, nuevo: str) -> bool:
-    """Cambia el estado solo si sigue siendo `origen`; False si otra petición se adelantó."""
+    """Cambia el estado solo si sigue siendo `origen`; False si otra petición se adelantó.
+
+    Un pedido anonimizado (RF-29) ya no cambia de estado: confirmar un `caducado` sin datos
+    del cliente daría un pedido imposible de atender.
+    """
     resultado = db.execute(
-        update(Pedido).where(Pedido.id == pedido_id, Pedido.estado == origen).values(estado=nuevo)
+        update(Pedido)
+        .where(Pedido.id == pedido_id, Pedido.estado == origen, Pedido.anonimizado_en.is_(None))
+        .values(estado=nuevo)
     )
     return resultado.rowcount == 1
 
@@ -103,5 +119,38 @@ def cambiar_estado(db: Session, pedido_id: int, nuevo: str) -> None:
         db.commit()
         return
     db.rollback()
-    actual = db.scalar(select(Pedido.estado).where(Pedido.id == pedido_id))
+    actual, anonimizado = db.execute(
+        select(Pedido.estado, Pedido.anonimizado_en).where(Pedido.id == pedido_id)
+    ).one()
+    if anonimizado is not None:
+        raise CambioNoPermitido("Los datos del cliente se borraron: el pedido ya no cambia de estado")
     raise CambioNoPermitido(f"Un pedido {actual} no se puede pasar a {nuevo}")
+
+
+def anonimizar(db: Session, pedido_id: int) -> None:
+    """Borra el nombre y el teléfono del cliente (RF-29). Hace su propio commit.
+
+    No toca estado, stock, total, líneas ni autorización. Como `_cambiar`, es un `UPDATE … WHERE`
+    condicional: si a la vez se confirma un `caducado`, solo una de las dos peticiones cambia la fila.
+    Repetirlo sobre un pedido ya anonimizado no cambia nada (ni la fecha) y no es un error.
+    """
+    resultado = db.execute(
+        update(Pedido)
+        .where(
+            Pedido.id == pedido_id,
+            Pedido.estado.in_(ANONIMIZABLES),
+            Pedido.anonimizado_en.is_(None),
+        )
+        .values(cliente=DATOS_ELIMINADOS, telefono="", anonimizado_en=ahora())
+    )
+    if resultado.rowcount == 1:
+        db.commit()
+        return
+    db.rollback()
+    actual, anonimizado = db.execute(
+        select(Pedido.estado, Pedido.anonimizado_en).where(Pedido.id == pedido_id)
+    ).one()
+    if anonimizado is None:
+        raise CambioNoPermitido(
+            MOTIVOS_SIN_ANONIMIZAR.get(actual, f"Un pedido {actual} no admite borrar sus datos")
+        )

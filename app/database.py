@@ -23,6 +23,10 @@ def _configurar_sqlite(dbapi_conn, _record) -> None:
     # Función SQL usada por la búsqueda de productos (ver app/main.py).
     dbapi_conn.create_function("normalizar", 1, normalizar, deterministic=True)
     dbapi_conn.execute("PRAGMA foreign_keys = ON")
+    # RF-29: lo que SQLite libera (p. ej. el nombre y el teléfono de un pedido anonimizado, o la
+    # copia vieja de una fila al cambiarle el estado) se sobrescribe con ceros en lugar de quedar
+    # legible en las páginas libres del archivo. Cuesta algo de escritura; la tienda es pequeña.
+    dbapi_conn.execute("PRAGMA secure_delete = ON")
 
 
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)

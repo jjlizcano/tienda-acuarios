@@ -302,8 +302,11 @@ class PedidoResumenOut(BaseModel):
     estado: str
     creado_en: datetime
     caduca_en: datetime | None = None  # solo en los pendientes
+    anonimizado_en: datetime | None = None  # RF-29: sin nombre ni teléfono desde esa fecha
 
-    @field_validator("creado_en", "caduca_en", "autorizacion_en", mode="after", check_fields=False)
+    @field_validator(
+        "creado_en", "caduca_en", "autorizacion_en", "anonimizado_en", mode="after", check_fields=False
+    )
     @classmethod
     def _en_utc(cls, v: datetime | None) -> datetime | None:
         """SQLite no guarda la zona: sin marcarla, el navegador la tomaría como hora local."""
