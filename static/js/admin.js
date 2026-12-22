@@ -14,6 +14,7 @@ $("token").addEventListener("input", (e) => sessionStorage.setItem(CLAVE_TOKEN, 
 $("token").addEventListener("change", () => {
   cargarTodo().catch((err) => mostrarToast(err.message, "error"));
   if (!$("panel-pedidos").hidden) cargarPedidos();
+  cargarVendedor();
 });
 
 function adminApi(url, opciones = {}) {
@@ -1134,8 +1135,53 @@ $("form-categoria").addEventListener("submit", async (e) => {
 /** Lo que hay guardado, para enviar solo lo que cambie (RF-24 CA6). */
 let negocioGuardado = {};
 
+const CAMPOS_VENDEDOR = ["vendedor_tipo", "vendedor_nombre", "vendedor_nit"];
+
+/** Los campos públicos del formulario; los del vendedor van aparte (RF-24 CA6). */
 function camposNegocio() {
-  return [...$("form-negocio").querySelectorAll("input")];
+  return [...$("form-negocio").querySelectorAll("input")].filter((c) => !CAMPOS_VENDEDOR.includes(c.name));
+}
+
+function camposVendedor() {
+  return CAMPOS_VENDEDOR.map((nombre) => $("form-negocio").elements[nombre]);
+}
+
+// Lo guardado del vendedor; null mientras no se haya podido leer, y entonces ni se edita ni se envía.
+let vendedorGuardado = null;
+let peticionVendedor = 0; // una respuesta tardía (de otro token) se descarta
+
+function rotularVendedor() {
+  const empresa = $("form-negocio").elements.vendedor_tipo.value === "empresa";
+  $("rotulo-vendedor-nombre").textContent = empresa ? "Razón social" : "Nombre completo";
+}
+
+$("form-negocio").elements.vendedor_tipo.addEventListener("change", rotularVendedor);
+
+/** Lee la ruta privada. Conserva lo escrito sin guardar, salvo en los campos de `guardados`. */
+async function cargarVendedor(guardados = []) {
+  const peticion = ++peticionVendedor;
+  const aviso = $("aviso-vendedor");
+  try {
+    const vendedor = await adminApi("/api/configuracion/vendedor");
+    if (peticion !== peticionVendedor) return;
+    for (const campo of camposVendedor()) {
+      const intacto = !vendedorGuardado || campo.value.trim() === vendedorGuardado[campo.name];
+      if (intacto || guardados.includes(campo.name)) campo.value = vendedor[campo.name];
+      campo.disabled = false;
+    }
+    vendedorGuardado = vendedor;
+    aviso.hidden = true;
+  } catch (err) {
+    if (peticion !== peticionVendedor) return;
+    vendedorGuardado = null;
+    for (const campo of camposVendedor()) {
+      campo.value = campo.name === "vendedor_tipo" ? "natural" : "";
+      campo.disabled = true;
+    }
+    aviso.textContent = `No se pueden ver ni editar los datos del vendedor: ${err.message}. Los demás datos se guardan igual.`;
+    aviso.hidden = false;
+  }
+  rotularVendedor();
 }
 
 async function cargarConfiguracion() {
@@ -1150,10 +1196,12 @@ async function cargarConfiguracion() {
 $("form-negocio").addEventListener("submit", async (e) => {
   e.preventDefault();
   const form = e.target;
+  const modificados = (campos, guardado) => campos.filter((campo) => campo.value.trim() !== guardado[campo.name]);
   const cambios = Object.fromEntries(
-    camposNegocio()
-      .filter((campo) => campo.value.trim() !== negocioGuardado[campo.name])
-      .map((campo) => [campo.name, campo.value.trim()]),
+    [
+      ...modificados(camposNegocio(), negocioGuardado),
+      ...(vendedorGuardado ? modificados(camposVendedor(), vendedorGuardado) : []),
+    ].map((campo) => [campo.name, campo.value.trim()]),
   );
   if (!Object.keys(cambios).length) return mostrarToast("No hay cambios en los datos del negocio");
   const boton = form.querySelector("button");
@@ -1164,6 +1212,9 @@ $("form-negocio").addEventListener("submit", async (e) => {
       if (campo.name in cambios) campo.value = negocioGuardado[campo.name];
     }
     mostrarToast("Datos del negocio guardados");
+    // El PATCH no los devuelve: se releen para mostrar el NIT con puntos y guion.
+    const delVendedor = CAMPOS_VENDEDOR.filter((nombre) => nombre in cambios);
+    if (delVendedor.length) await cargarVendedor(delVendedor);
   } catch (err) {
     mostrarToast(err.message, "error");
   } finally {
@@ -1193,3 +1244,4 @@ $("form-configuracion").addEventListener("submit", async (e) => {
 
 cargarTodo().catch((err) => mostrarToast(err.message, "error"));
 cargarConfiguracion().catch((err) => mostrarToast(err.message, "error"));
+cargarVendedor();
