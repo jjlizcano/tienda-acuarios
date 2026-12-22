@@ -644,6 +644,17 @@
   .autorizacion input { flex: none; width: 1rem; height: 1rem; margin: 0; accent-color: var(--color-acento); }
   .autorizacion a { color: var(--color-acento); text-decoration: underline; }
 
+  /* ---------- Aviso de la reserva en el carrito (RF-26 CA9) ---------- */
+  .aviso-reserva {
+    font-size: var(--texto-xs);
+    line-height: 1.4;
+    color: var(--color-texto-2);
+  }
+  /* En pantallas muy bajas la lista conserva un mínimo y la parte fija se desplaza dentro de sí misma,
+     en lugar de empujar el botón fuera de la pantalla. */
+  #items-carrito { min-height: 7rem; }
+  #form-pedido { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+
   /* ---------- Páginas legales (RF-25), sin Tailwind ---------- */
   .pagina-legal { display: flex; flex-direction: column; min-height: 100vh; }
   .pagina-legal header { padding: var(--esp-4); }
