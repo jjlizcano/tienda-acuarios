@@ -188,8 +188,8 @@ function renderInventario() {
       <td>
         <select name="categoria_id" aria-label="Categoría de ${escaparHTML(p.nombre)}" class="${CAMPO_TABLA} w-44">${opcionesCategorias(p.categoria_id)}</select>
       </td>
-      <td><input name="precio" type="number" min="1" step="1" value="${p.precio}" aria-label="Precio de ${escaparHTML(p.nombre)}" class="${CAMPO_TABLA} w-28"></td>
-      <td><input name="stock" type="number" min="0" step="1" value="${p.stock}" aria-label="Stock de ${escaparHTML(p.nombre)}" class="${CAMPO_TABLA} w-20"></td>
+      <td><input name="precio" type="number" required min="1" step="1" value="${p.precio}" aria-label="Precio de ${escaparHTML(p.nombre)}" class="${CAMPO_TABLA} w-28"></td>
+      <td><input name="stock" type="number" required min="0" step="1" value="${p.stock}" aria-label="Stock de ${escaparHTML(p.nombre)}" class="${CAMPO_TABLA} w-20"></td>
       <td>
         <div class="flex justify-end gap-2">
           <button type="button" data-guardar class="${BOTON_TABLA} btn-secundario">Guardar</button>
