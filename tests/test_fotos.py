@@ -803,6 +803,21 @@ def test_rf22_dialogo_de_edicion(client):
     assert "?.defaultSelected) cambios.categoria_id = Number(categoria.value)" in cambios
 
 
+def test_rf22_fila_no_envia_precio_ni_stock_vacios(client):
+    admin_js = client.get("/static/js/admin.js").text.replace("\r\n", "\n")
+    filas = funcion_js(admin_js, "renderInventario")
+
+    # CA12: un campo vacío no pasa reportValidity(), así que cambiosDeFila nunca recibe "" (Number("") es 0).
+    for nombre, minimo in (("precio", "1"), ("stock", "0")):
+        campo = re.search(rf'<input name="{nombre}"[^>]*>', filas)
+        assert campo, nombre
+        assert " required " in campo.group(0) and f'min="{minimo}"' in campo.group(0)
+    guardar = funcion_js(admin_js, "guardarProducto")
+    assert "if (!precio.reportValidity() || !stock.reportValidity()) return;" in guardar
+    # Al fallar la validación no se envía nada y "Guardar" sigue activo (se vuelve a pulsar tras corregir).
+    assert guardar.index("reportValidity()) return;") < guardar.index("boton.disabled = true") < guardar.index("adminApi(")
+
+
 def test_rf22_editar_nombre_y_descripcion_conserva_stock_y_fotos(client):
     producto = un_producto(client)
     fotos = subir_varias(client, producto["id"], [jpg(), jpg()]).json()
