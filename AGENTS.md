@@ -16,6 +16,7 @@ Estas reglas no son sugerencias. Si una tarea parece exigir romper alguna, deten
 
 - **Usa siempre `uv`.** Nunca `pip install`, `python -m pip`, `poetry` ni `conda`, y nunca instales nada en el Python global.
 - **Añade dependencias con `uv add <pkg>`** (dev/tests: `uv add --dev <pkg>`) y quítalas con `uv remove <pkg>`. No edites a mano las listas de dependencias de `pyproject.toml`.
+- **El cliente de los tests es `httpx2`,** no `httpx`: `uv add --dev pytest httpx2`. Con `httpx`, `TestClient` emite un `DeprecationWarning` en cada ejecución.
 - **Ejecuta todo con `uv run <cmd>`.** No actives el `.venv` ni llames a `python` o `pytest` directamente.
 - **`uv.lock` se commitea siempre;** `.venv/` nunca.
 - **No cambies la versión de Python** (`.python-version`) sin que te lo pidan.
@@ -53,9 +54,15 @@ Estas reglas no son sugerencias. Si una tarea parece exigir romper alguna, deten
 - **Los tests nunca usan la BD ni los servicios reales.** `tests/conftest.py` apunta `DATABASE_URL` a un SQLite temporal **antes de importar la app** (porque `app/config.py` lee las variables al importarse). La fixture `client` borra las tablas (también `alembic_version`) y deja que el `lifespan` aplique las migraciones y siembre, así que cada test parte del catálogo inicial. Los tests nunca tocan `acuarios.db`. `conftest.py` también fija un `ADMIN_TOKEN` ficticio (`token-de-prueba`): las llamadas de admin de los tests llevan `X-Admin-Token`, y los que prueban el caso sin token lo vacían con `monkeypatch`.
 - **No borres, saltes (`skip`) ni debilites tests** para que la suite pase.
 
+### Integración continua
+
+- **`.github/workflows/ci.yml` ejecuta `uv sync --locked` y `uv run pytest` en cada PR hacia `main`.** El job se llama `Tests` y el ruleset de `main` lo exige: un PR con `Tests` en rojo no se fusiona.
+- **No renombres el job `Tests` ni debilites el workflow** (quitar `--locked`, saltar pasos, borrarlo) para que pase. Si falla, arregla el código o el `uv.lock`, o informa del fallo con su log (`gh pr checks <n>`, `gh run view <id> --log-failed`).
+- **Si el cambio añade una variable de entorno que los tests necesitan,** añádela al `env:` del workflow con un valor de prueba, nunca uno real.
+
 ### Git y flujo de trabajo
 
-- **Nunca hagas commit en `main`.** Cada tarea vive en su propia rama (y, si trabajas en paralelo, en su propio worktree de Orca). Los PR van hacia `main`.
+- **Nunca hagas commit en `main`.** Cada tarea vive en su propia rama (y, si trabajas en paralelo, en su propio worktree de Orca). Los PR van hacia `main`. `main` está protegida por un Branch Ruleset: solo se cambia por PR y con el check `Tests` en verde.
 - **No uses `git stash` a secas.** El stash es compartido entre todos los worktrees del repo. Para apartar trabajo, haz un commit `wip:` en la rama.
 - **Haz commit, push y PR solo cuando te lo pidan. Nunca fusiones un PR:** el merge lo hace una persona tras la revisión.
 - **Mensajes de commit** con prefijo convencional: `feat:`, `fix:`, `chore:`, `docs:`, `test:`, `refactor:`.
@@ -69,6 +76,14 @@ Estas reglas no son sugerencias. Si una tarea parece exigir romper alguna, deten
 - **Nunca edites una migración ya fusionada en `main`:** puede estar aplicada en producción. Crea una nueva.
 - **Las migraciones no pierden datos:** si cambian columnas con datos, migra los datos dentro de la propia migración. En SQLite usa `op.batch_alter_table` para los `ALTER TABLE`.
 - **No uses `create_all` ni borres `acuarios.db`** para cambiar el esquema.
+
+### Planificación
+
+- **Antes de** decisiones de arquitectura, migraciones o cambios de esquema de la base de datos, y cambios complejos que toquen varios archivos, **presenta un plan breve y espera la aprobación de una persona**. Si el encargo ya trae ese plan aprobado por una persona, no vuelvas a pedirla mientras no te salgas de su alcance.
+
+### Modelos (Claude Code)
+
+- **Trabajas con Opus como único modelo principal.** Los subagentes corren en Haiku, salvo `Explore` y `Plan`, que usan el modelo principal, y los que definen su propio `model`.
 
 ### Autoría (cero auto-atribución)
 
