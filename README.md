@@ -119,7 +119,7 @@ La tienda está publicada en <https://acuaviver.kiskasoft.com>, en una máquina 
 
 ### Arquitectura
 
-Se ejecuta con Docker Compose y dos servicios (sus archivos de configuración no están versionados en este repositorio):
+Se ejecuta con Docker Compose y dos servicios (el `Dockerfile` está en este repositorio; `docker-compose.yml`, `Caddyfile` y `.env` están solo en el servidor):
 
 | Servicio | Función |
 |---|---|
