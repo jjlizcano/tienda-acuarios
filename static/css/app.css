@@ -107,6 +107,11 @@
 
   .btn-sm { padding: 0.375rem var(--esp-3); border-radius: var(--radio-sm); font-size: var(--texto-xs); }
   .btn-lg { padding: var(--esp-3) var(--esp-4); font-size: var(--texto-md); }
+  .btn > svg { flex: none; width: 1.25rem; height: 1.25rem; } /* sin flex: none, un texto en 2 líneas lo encoge */
+  /* "Compartir" y "Preguntar por WhatsApp" van a media columna: con menos aire a los lados, el segundo
+     sigue en 2 líneas a 320 px. Su texto se acota para que no ocupe el hueco sobrante y separe el icono. */
+  .acciones-ficha > .btn { gap: 0.375rem; padding-inline: 0.375rem; }
+  .acciones-ficha > .btn > span { max-width: 7em; }
 
   .btn:disabled {
     background: var(--color-borde);
@@ -360,10 +365,10 @@
     cursor: pointer;
   }
   .btn-agregar > svg { width: 1.25rem; height: 1.25rem; }
-  /* Escritorio (4 columnas, desde lg): botón e icono algo más grandes. */
+  /* Escritorio (desde lg): sin botón en la tarjeta, ni en las grises de carga; se agrega desde la ficha.
+     display: none lo quita también del teclado y de los lectores de pantalla. */
   @media (min-width: 1024px) {
-    .btn-agregar { --lado: 3.25rem; } /* 52 px */
-    .btn-agregar > svg { width: 1.5rem; height: 1.5rem; }
+    .btn-agregar { display: none; }
   }
   @media (hover: hover) {
     .btn-agregar:hover { background: var(--color-fondo); }

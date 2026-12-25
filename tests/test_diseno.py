@@ -214,7 +214,9 @@ def test_rf16_boton_de_carrito_en_la_tarjeta(client):
     boton = regla(app, ".btn-agregar")
     assert "--lado: 2.75rem" in boton and "width: var(--lado)" in boton and "height: var(--lado)" in boton  # 44 px
     escritorio = app[app.index("@media (min-width: 1024px)") :]
-    assert "--lado: 3.25rem" in regla(escritorio, ".btn-agregar")  # 52 px desde lg
+    assert "display: none" in regla(escritorio, ".btn-agregar")  # desde lg no se ve ni recibe el foco
+    assert app.index("@media (min-width: 1024px)") > app.index("display: grid", app.index("  .btn-agregar {"))
+    assert "--lado: 3.25rem" not in app
     assert "z-index: 1" in boton
     assert "cursor: not-allowed" in regla(app, ".btn-agregar:disabled")
     # Circular, sobre la esquina de la foto, blanco con el icono de color (CA4).
@@ -356,3 +358,22 @@ def test_rf21_detalle_en_pantallas_bajas(client):
     assert "document.body.classList" not in tienda
     # Cada apertura empieza arriba (sin esto, el panel conserva el desplazamiento anterior).
     assert '$("detalle-contenido").scrollTop = 0;' in tienda
+
+
+def test_rf13_los_botones_de_la_ficha_llevan_icono(client):
+    tienda = texto(client, "/static/js/tienda.js")
+    ficha = tienda[tienda.index("function renderDetalle(") : tienda.index("async function compartirProducto(")]
+
+    assert '${agotado ? "Agotado" : `${SVG_CARRITO}Agregar al carrito`}' in ficha  # agotado, sin icono
+    assert "${SVG_COMPARTIR}Compartir</button>" in ficha
+    assert "${SVG_WHATSAPP}<span>Preguntar por WhatsApp</span>" in ficha
+    # Ningún icono se anuncia a los lectores de pantalla.
+    for nombre in ("SVG_CARRITO", "SVG_COMPARTIR", "SVG_WHATSAPP"):
+        icono = re.search(rf"const {nombre} = `(<svg[^>]*>)", tienda).group(1)
+        assert 'aria-hidden="true"' in icono, nombre
+    app = texto(client, HOJAS[1])
+    assert "flex: none" in regla(app, ".btn > svg")
+    # A 320 px, "Preguntar por WhatsApp" cabe en 2 líneas y el texto no separa el icono.
+    assert 'class="acciones-ficha grid grid-cols-2 gap-2"' in ficha
+    assert "padding-inline: 0.375rem" in regla(app, ".acciones-ficha > .btn")
+    assert "max-width: 7em" in regla(app, ".acciones-ficha > .btn > span")
