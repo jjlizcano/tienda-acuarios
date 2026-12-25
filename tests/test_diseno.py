@@ -169,7 +169,7 @@ def test_rf16_jerarquia_de_la_tarjeta(client):
     tarjeta = tienda[tienda.index('<article class="tarjeta') : tienda.index("</article>")]
     assert tarjeta.count("<button") == 1 and 'data-agregar="${p.id}" ${agotado ? "disabled" : ""}' in tarjeta
     assert ".btn-contorno" not in app
-    orden = ["htmlFoto(p", "p.categoria", "p.nombre", "p.descripcion", "cop(p.precio)", "p.stock} disponibles", "<button"]
+    orden = ["htmlFoto(p", "p.categoria", "p.nombre", "p.descripcion", "cop(p.precio)", "textoStock(p)", "<button"]
     posiciones = [tarjeta.index(parte) for parte in orden]
     assert posiciones == sorted(posiciones)
     assert '"Agotado"' in tarjeta
