@@ -100,6 +100,23 @@
         Finalizar pedido por WhatsApp
       </button>
     </form>
+
+    <!-- Pedido guardado (RF-9 CA4): sustituye a la lista y al formulario; lo rellena mostrarConfirmacion -->
+    <section id="confirmacion" class="confirmacion hidden" aria-labelledby="confirmacion-titulo">
+      <div class="confirmacion-cuerpo px-5 py-4">
+        <h3 id="confirmacion-titulo" tabindex="-1" class="text-xl font-bold"></h3>
+        <p class="mt-2 text-sm">Falta un paso: envía el mensaje en WhatsApp para que podamos confirmarlo.</p>
+        <ul id="confirmacion-items" class="lista mt-3"></ul>
+      </div>
+      <div class="separado space-y-3 px-5 py-4">
+        <div class="flex items-baseline justify-between">
+          <span class="meta text-sm">Total</span>
+          <span id="confirmacion-total" class="precio text-xl"></span>
+        </div>
+        <a id="confirmacion-whatsapp" target="_blank" rel="noopener" class="btn btn-primario btn-lg w-full">Abrir WhatsApp</a>
+        <button id="confirmacion-seguir" type="button" class="btn btn-secundario w-full">Seguir viendo productos</button>
+      </div>
+    </section>
   </aside>
 
   <!-- Notificación -->

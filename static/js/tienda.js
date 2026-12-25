@@ -37,6 +37,7 @@ function agregarAlCarrito(producto) {
     return;
   }
   estado.carrito[producto.id] = { ...producto, cantidad: actual + 1 };
+  verConfirmacion(false); // empieza otro pedido
   guardarCarrito();
   mostrarToast(`${producto.nombre} agregado al carrito`);
 }
@@ -415,6 +416,32 @@ async function compartirProducto() {
 
 // ---------- Pedido ----------
 
+/** Alterna, dentro del panel, la confirmación con la lista y el formulario. renderCarrito no la toca. */
+function verConfirmacion(ver) {
+  $("confirmacion").classList.toggle("hidden", !ver);
+  $("items-carrito").classList.toggle("hidden", ver);
+  $("form-pedido").classList.toggle("hidden", ver);
+  if (!ver) $("confirmacion-whatsapp").removeAttribute("href"); // lleva el nombre y el teléfono
+}
+
+/**
+ * Pedido guardado (RF-9 CA4). Vive solo en la página: no se guarda en localStorage ni sessionStorage,
+ * porque whatsapp_url contiene el nombre y el teléfono del cliente.
+ */
+function mostrarConfirmacion(pedido) {
+  $("confirmacion-titulo").textContent = `Pedido #${pedido.id} guardado`;
+  $("confirmacion-items").innerHTML = pedido.items.map((i) => `
+    <li class="flex justify-between gap-3 py-2 text-sm">
+      <span class="min-w-0">${escaparHTML(i.nombre)}</span>
+      <span class="num shrink-0 font-semibold">× ${i.cantidad}</span>
+    </li>`).join("");
+  $("confirmacion-total").textContent = cop(pedido.total);
+  $("confirmacion-whatsapp").href = pedido.whatsapp_url;
+  verConfirmacion(true);
+  abrirCarrito(true); // pudo cerrarse mientras se guardaba el pedido
+  $("confirmacion-titulo").focus({ preventScroll: true }); // el botón que tenía el foco ya no se ve
+}
+
 async function finalizarPedido(evento) {
   evento.preventDefault();
   const form = evento.target;
@@ -425,7 +452,8 @@ async function finalizarPedido(evento) {
   if (!items.length) return;
   if (!form.reportValidity()) return;
 
-  // Se abre la pestaña antes del fetch para que el navegador no la bloquee como popup.
+  // Se abre la pestaña antes del fetch para que el navegador no la bloquee como popup. Si aun así la
+  // bloquea (null), la tienda no navega: el cliente usa el enlace de la confirmación.
   const ventana = window.open("", "_blank");
   const boton = $("btn-finalizar");
   boton.disabled = true;
@@ -441,13 +469,11 @@ async function finalizarPedido(evento) {
       }),
     });
     if (ventana) ventana.location.href = pedido.whatsapp_url;
-    else window.location.href = pedido.whatsapp_url;
 
     estado.carrito = {};
     guardarCarrito();
     form.reset();
-    abrirCarrito(false);
-    mostrarToast(`Pedido #${pedido.id} registrado · Total ${cop(pedido.total)}`);
+    mostrarConfirmacion(pedido);
     cargarProductos(); // refresca el stock
   } catch (err) {
     ventana?.close();
@@ -517,6 +543,11 @@ document.addEventListener("keydown", (e) => {
   else abrirCarrito(false);
 });
 $("form-pedido").addEventListener("submit", finalizarPedido);
+$("confirmacion-seguir").addEventListener("click", () => {
+  verConfirmacion(false);
+  abrirCarrito(false);
+  $("abrir-carrito").focus();
+});
 
 $("detalle").addEventListener("click", (e) => {
   if (e.target === e.currentTarget || e.target.closest("[data-cerrar-detalle]")) return cerrarDetalle();

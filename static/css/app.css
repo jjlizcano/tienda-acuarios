@@ -655,6 +655,12 @@
   #items-carrito { min-height: 7rem; }
   #form-pedido { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 
+  /* ---------- Pedido guardado, en el carrito (RF-9 CA4) ---------- */
+  /* Se desplazan los productos; el total y los botones quedan siempre a la vista. */
+  .confirmacion { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+  .confirmacion-cuerpo { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; overflow-wrap: anywhere; }
+  #confirmacion-titulo:focus { outline: none; } /* recibe el foco para anunciarse, pero no es un control */
+
   /* ---------- Páginas legales (RF-25), sin Tailwind ---------- */
   .pagina-legal { display: flex; flex-direction: column; min-height: 100vh; }
   .pagina-legal header { padding: var(--esp-4); }
