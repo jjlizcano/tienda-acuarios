@@ -115,14 +115,6 @@
     cursor: not-allowed;
   }
 
-  /* Acción repetida en cada tarjeta: contorno, para que el precio mande (RF-16 CA4) */
-  .btn-contorno {
-    background: var(--color-superficie);
-    border-color: var(--color-borde-fuerte);
-    color: var(--color-acento);
-  }
-  .btn-contorno:hover { background: var(--color-fondo); border-color: var(--color-acento); }
-
   .btn-icono {
     display: inline-grid;
     place-items: center;
@@ -231,10 +223,10 @@
 
   /* ---------- Tienda: tarjetas y detalle ---------- */
   .tarjeta {
+    position: relative;
     background: var(--color-superficie);
     border: var(--borde);
     border-radius: var(--radio-lg);
-    overflow: hidden;
     transition: border-color 0.15s, transform 0.2s ease-out, box-shadow 0.2s ease-out;
   }
   .tarjeta:hover { border-color: var(--color-borde-fuerte); }
@@ -345,6 +337,16 @@
   }
 
   .nombre-producto:hover { color: var(--color-acento); }
+  /* El enlace del nombre se extiende sobre toda la tarjeta, borde incluido (RF-16 CA8 y CA9). El
+     foco se dibuja en esa capa: en el texto lo recortaría el line-clamp del título. */
+  .nombre-producto::after {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    border-radius: var(--radio-lg);
+  }
+  .nombre-producto:focus-visible { outline: none; }
+  .nombre-producto:focus-visible::after { outline: 2px solid var(--color-acento); outline-offset: -2px; }
 
   .velo { background: var(--color-velo); }
 

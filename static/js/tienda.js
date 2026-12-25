@@ -170,9 +170,9 @@ function renderCatalogo() {
     const agotado = p.stock <= 0;
     return `
     <article class="tarjeta flex min-w-0 flex-col">
-      <a href="/producto/${p.id}" data-detalle="${p.id}" class="imagen-producto" tabindex="-1">
+      <div class="imagen-producto">
         ${htmlFoto(p, { lazy: true })}
-      </a>
+      </div>
       <div class="flex flex-1 flex-col p-3 sm:p-4">
         <p class="meta truncate text-xs">${escaparHTML(p.categoria)}</p>
         <h3 class="mt-1 line-clamp-2 text-sm font-semibold leading-snug sm:text-base">
@@ -184,9 +184,6 @@ function renderCatalogo() {
           <p class="stock mt-1 ${agotado ? "agotado" : "disponible"}">
             ${agotado ? "Agotado" : `${p.stock} disponibles`}
           </p>
-          <button type="button" data-agregar="${p.id}" ${agotado ? "disabled" : ""} class="btn btn-contorno mt-3 w-full">
-            Agregar
-          </button>
         </div>
       </div>
     </article>`;
@@ -510,12 +507,7 @@ $("catalogo").addEventListener("click", (e) => {
   if (enlace && e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
     e.preventDefault();
     abrirDetalle(Number(enlace.dataset.detalle), true);
-    return;
   }
-  const boton = e.target.closest("[data-agregar]");
-  if (!boton) return;
-  const producto = estado.productos.find((p) => p.id === Number(boton.dataset.agregar));
-  if (producto) agregarAlCarrito(producto);
 });
 
 $("items-carrito").addEventListener("click", (e) => {

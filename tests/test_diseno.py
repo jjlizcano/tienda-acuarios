@@ -165,9 +165,32 @@ def test_rf16_jerarquia_de_la_tarjeta(client):
 
     assert '<p class="precio text-xl' in tienda  # 20 px
     assert '<p class="descripcion-tarjeta mt-1 line-clamp-2">' in tienda  # sin "hidden": visible en móvil
-    assert 'class="btn btn-contorno mt-3 w-full"' in tienda
+    # La tarjeta no lleva botón (RF-16 CA4) y sus seis elementos van en este orden.
+    tarjeta = tienda[tienda.index('<article class="tarjeta') : tienda.index("</article>")]
+    assert "<button" not in tarjeta and "data-agregar" not in tienda.replace("data-agregar-detalle", "")
+    assert ".btn-contorno" not in app
+    orden = ["htmlFoto(p", "p.categoria", "p.nombre", "p.descripcion", "cop(p.precio)", "p.stock} disponibles"]
+    posiciones = [tarjeta.index(parte) for parte in orden]
+    assert posiciones == sorted(posiciones)
+    assert '"Agotado"' in tarjeta
     assert "font-size: 0.8125rem" in regla(app, ".stock")  # 13 px
     assert "background: currentColor" in regla(app, ".stock::before")
+
+
+def test_rf16_la_tarjeta_entera_es_un_solo_enlace(client):
+    tienda = texto(client, "/static/js/tienda.js")
+    app = texto(client, HOJAS[1])
+    tarjeta = tienda[tienda.index('<article class="tarjeta') : tienda.index("</article>")]
+
+    # Un solo enlace, el del nombre: una parada de teclado y el texto no se lee entero.
+    assert tarjeta.count("<a ") == 1 and "tabindex" not in tarjeta
+    assert 'data-detalle="${p.id}" class="nombre-producto">${escaparHTML(p.nombre)}</a>' in tarjeta
+    assert "position: relative" in regla(app, ".tarjeta")
+    capa = regla(app, ".nombre-producto::after")
+    assert 'content: ""' in capa and "position: absolute" in capa and "inset: -1px" in capa
+    assert "outline: 2px solid var(--color-acento)" in regla(app, ".nombre-producto:focus-visible::after")
+    # Ctrl, Cmd, Mayús y el botón central los resuelve el navegador, como en cualquier enlace.
+    assert "e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey" in tienda
 
 
 def test_rf16_marca_acuaviver(client):
