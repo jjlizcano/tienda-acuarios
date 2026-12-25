@@ -143,10 +143,21 @@ function actualizarBloqueoFondo() {
 
 // ---------- Catálogo ----------
 
+let pidiendoCategorias = false;
+
+/** Si falla, la vuelve a pedir la siguiente carga de productos (RF-31 CA2). */
 async function cargarCategorias() {
-  const categorias = await api("/api/categorias"); // [{id, nombre}]
-  estado.categorias = categorias.map((c) => c.nombre);
-  pintarCategorias();
+  if (pidiendoCategorias) return;
+  pidiendoCategorias = true;
+  try {
+    const categorias = await api("/api/categorias"); // [{id, nombre}]
+    estado.categorias = categorias.map((c) => c.nombre);
+    pintarCategorias();
+  } catch {
+    // Sin aviso propio: el del catálogo ya lo dice.
+  } finally {
+    pidiendoCategorias = false;
+  }
 }
 
 /** Se pinta una vez, cuando ya llegaron las categorías y los productos, en el orden que sea. */
@@ -167,22 +178,40 @@ function marcarCategoriaActiva() {
   }
 }
 
+let completasEnCurso = 0;
+
+/** Pide un listado; del completo (sin parámetros) salen las categorías con productos (RF-31 CA3). */
+async function pedirProductos(consulta) {
+  const completa = !consulta;
+  if (completa) completasEnCurso++;
+  try {
+    const productos = await api(`/api/productos?${consulta}`);
+    // Aunque ya se haya pedido otra cosa, la carga completa sirve para saber qué categorías hay.
+    if (completa && !estado.conProductos) {
+      estado.conProductos = new Set(productos.map((p) => p.categoria));
+      pintarCategorias();
+    }
+    return productos;
+  } finally {
+    if (completa) completasEnCurso--;
+  }
+}
+
 let peticionActual = 0;
 async function cargarProductos() {
   const id = ++peticionActual;
   const params = new URLSearchParams();
   if (estado.categoria) params.set("categoria", estado.categoria);
   if (estado.busqueda) params.set("q", estado.busqueda);
-  const completa = !params.toString();
+  const consulta = params.toString();
+  const completa = !consulta;
+  // Lo que le falte a la barra se vuelve a pedir, también si se reintenta o se busca con un filtro.
+  if (!estado.categorias) cargarCategorias();
+  if (!completa && !estado.conProductos && !completasEnCurso) pedirProductos("").catch(() => {});
   // Al filtrar o buscar se conserva lo que ya se ve hasta que llegue lo nuevo (RF-31 CA1).
   if (!estado.cargado) $("catalogo").innerHTML = HTML_ESQUELETO.repeat(8);
   try {
-    const productos = await api(`/api/productos?${params}`);
-    // Aunque ya se haya pedido otra cosa, la carga completa sirve para saber qué categorías hay.
-    if (completa && !estado.conProductos) {
-      estado.conProductos = new Set(productos.map((p) => p.categoria));
-      pintarCategorias();
-    }
+    const productos = await pedirProductos(consulta);
     if (id !== peticionActual) return; // llegó una respuesta más nueva
     estado.productos = productos;
     estado.cargado = true;
@@ -786,7 +815,6 @@ $("categorias").addEventListener("click", (e) => {
 
 $("reintentar").addEventListener("click", () => {
   $("estado").textContent = "Cargando…"; // si vuelve a fallar, el aviso cambia y se anuncia de nuevo
-  if (!estado.categorias) cargarCategorias().catch(() => {});
   if (!estado.configuracion) cargarConfiguracion().catch(() => {});
   cargarProductos();
 });
@@ -870,7 +898,6 @@ window.addEventListener("popstate", (e) => {
 });
 
 renderCarrito();
-cargarCategorias().catch(() => {});
 cargarConfiguracion().catch(() => {});
 cargarProductos();
 if (idProductoEnRuta() !== null) abrirDetalle(idProductoEnRuta(), false, false); // entrada directa
