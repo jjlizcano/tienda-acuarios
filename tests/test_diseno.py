@@ -234,6 +234,33 @@ def test_rf16_el_boton_muestra_las_unidades_del_carrito(client):
     assert "background: var(--color-acento)" in insignia and "color: var(--color-superficie)" in insignia
 
 
+def test_rf16_solo_el_nombre_de_dos_lineas_deja_dos_de_descripcion(client):
+    tienda = texto(client, "/static/js/tienda.js")
+
+    # La suite no ejecuta JavaScript: se fija la medida entera, para que invertirla o cambiar el umbral falle.
+    assert (
+        "    const linea = parseFloat(getComputedStyle(target).lineHeight);\n"
+        '    target.classList.toggle("dos-lineas", target.offsetHeight > linea * 1.5);\n'
+    ) in tienda
+
+
+def test_rf9_agregar_al_carrito_respeta_el_stock(client):
+    tienda = texto(client, "/static/js/tienda.js")
+    inicio = tienda.index("function agregarAlCarrito(")
+    agregar = tienda[inicio : tienda.index("\n}", inicio)]
+
+    # Con el stock completo en el carrito avisa y sale, justo antes de sumar la unidad (RF-9 CA2).
+    assert (
+        "  const actual = item?.cantidad ?? 0;\n"
+        "  if (actual >= producto.stock) {\n"
+        '    mostrarToast(`Solo hay ${producto.stock} unidades de ${producto.nombre}`, "error");\n'
+        "    return;\n"
+        "  }\n"
+        "  estado.carrito[producto.id] = { ...producto, cantidad: actual + 1 };\n"
+    ) in agregar
+    assert agregar.count("estado.carrito[producto.id] =") == 1
+
+
 def test_rf16_textos_parejos_y_sin_letras_apretadas(client):
     tienda = texto(client, "/static/js/tienda.js")
     app = texto(client, HOJAS[1])
