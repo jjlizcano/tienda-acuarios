@@ -51,6 +51,7 @@ def test_sin_soporte_con_menos_movimiento_o_entrada_directa_no_se_anima(js):
     puede = funcion(js, "puedeAnimar")
     assert "document.startViewTransition" in puede
     assert "(prefers-reduced-motion: reduce)" in puede
+    assert '&& $("carrito").classList.contains("translate-x-full");' in puede
     assert "if (!animar || !puedeAnimar()) {\n    cambiar(false);" in funcion(js, "conTransicion")
     assert "abrirDetalle(idProductoEnRuta(), false, false)" in js
 
@@ -71,6 +72,31 @@ def test_un_segundo_toque_o_atras_no_deja_la_ficha_a_medias(js):
     assert "if (!volviendo) history.back();" in funcion(js, "cerrarDetalle")
     assert "terminarTransicion();" in funcion(js, "ocultarDetalle")
     assert "cambioPendiente?.();" in funcion(js, "terminarTransicion")
+    # La ficha cuenta como abierta desde que se pide, antes de que la transición toque el DOM.
+    abrir = funcion(js, "mostrarDetalle")
+    assert abrir.index("fichaAbierta = true;") < abrir.index("conTransicion(")
+    # El segundo clic de un doble clic cae en el fondo y no cierra lo recién abierto.
+    assert "const fondo = e.target === e.currentTarget && e.detail < 2;" in js
+
+
+def test_ver_carrito_abre_el_carrito_antes_de_cerrar_la_ficha(js):
+    """Al revés, en la entrada directa el cierre animaba la foto por encima del carrito."""
+    inicio = js.index('if (e.target.closest("[data-ver-carrito]"))')
+    bloque = js[inicio:js.index("}", inicio)]
+    assert bloque.index("abrirCarrito(true);") < bloque.index("cerrarDetalle();")
+
+
+def test_la_foto_nueva_de_la_respuesta_entra_con_el_fundido(js):
+    """Asignar el HTML dejaba el marco vacío mientras cargaba la foto."""
+    actualizar = funcion(js, "actualizarDetalle")
+    assert "if (fotoDetalleHTML() !== fotoAnterior) fundirFoto(fotoDetalleHTML());" in actualizar
+    assert '$("galeria-foto").innerHTML' not in actualizar
+
+
+def test_si_lo_enfocado_desaparece_o_se_deshabilita_el_foco_va_a_la_x(js):
+    actualizar = funcion(js, "actualizarDetalle")
+    assert "(!enfocado.isConnected || enfocado.disabled)" in actualizar
+    assert 'querySelector("[data-cerrar-detalle]").focus({ preventScroll: true })' in actualizar
 
 
 def test_si_el_producto_ya_no_existe_la_ficha_abierta_se_cierra_con_el_aviso(js):

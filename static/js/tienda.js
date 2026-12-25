@@ -373,6 +373,7 @@ function actualizarDetalle(producto) {
   const fotoAnterior = fotoDetalleHTML();
   productoEnDetalle = producto;
   indiceFoto = Math.max(0, fotosDetalle().findIndex((f) => f.url === urlVisible));
+  const enfocado = $("detalle-contenido").contains(document.activeElement) ? document.activeElement : null;
 
   const borrador = document.createElement("article");
   renderDetalle(borrador);
@@ -383,10 +384,8 @@ function actualizarDetalle(producto) {
     if (actual.innerHTML !== nuevo.innerHTML) actual.innerHTML = nuevo.innerHTML;
   }
 
-  if (fotoDetalleHTML() !== fotoAnterior) {
-    cambioFoto++; // un fundido a medias ya no pinta
-    $("galeria-foto").innerHTML = `<div class="foto-capa">${fotoDetalleHTML()}</div>`;
-  }
+  // Fundido, como con las flechas: la foto anterior sigue hasta que la nueva haya cargado.
+  if (fotoDetalleHTML() !== fotoAnterior) fundirFoto(fotoDetalleHTML());
   const total = fotosDetalle().length;
   const indicador = $("galeria-indicador");
   if (indicador && total >= 2) {
@@ -394,6 +393,10 @@ function actualizarDetalle(producto) {
   } else {
     for (const control of $("detalle-contenido").querySelectorAll(".galeria > :not(#galeria-foto)")) control.remove();
     $("galeria-foto").insertAdjacentHTML("afterend", htmlControlesGaleria());
+  }
+  // Si lo enfocado desapareció o quedó deshabilitado (una flecha, "Agregar"), el foco va a la X.
+  if (enfocado && (!enfocado.isConnected || enfocado.disabled)) {
+    $("detalle-contenido").querySelector("[data-cerrar-detalle]").focus({ preventScroll: true });
   }
 }
 
@@ -780,8 +783,8 @@ $("detalle").addEventListener("click", (e) => {
   if (e.target.closest("[data-agregar-detalle]")) return agregarAlCarrito(productoEnDetalle);
   if (e.target.closest("[data-compartir]")) return compartirProducto();
   if (e.target.closest("[data-ver-carrito]")) {
+    abrirCarrito(true); // antes de cerrar: con el carrito abierto, el cierre no anima la foto sobre él
     cerrarDetalle();
-    abrirCarrito(true);
   }
 });
 
