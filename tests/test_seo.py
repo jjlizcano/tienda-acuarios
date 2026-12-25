@@ -220,3 +220,12 @@ def test_la_disponibilidad_cuenta_el_stock_de_los_pedidos_caducados(client):
         db.commit()
 
     assert datos_del_producto(client, 1)["offers"]["availability"] == "https://schema.org/InStock"
+
+
+def test_la_portada_lleva_la_verificacion_de_search_console(client):
+    respuesta = client.get("/")
+
+    assert respuesta.status_code == 200
+    cabeza, _ = respuesta.text.split("</head>", 1)
+    assert respuesta.text.count("google-site-verification") == 1
+    assert cabeza.count('<meta name="google-site-verification" content="o--N0S4XsDohqFw2I-RossEzTyucMrbQF3vFq7k0ib0">') == 1
