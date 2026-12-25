@@ -193,6 +193,15 @@ def test_rf16_la_tarjeta_entera_es_un_solo_enlace(client):
     assert "e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey" in tienda
 
 
+def test_rf16_el_hover_del_nombre_no_se_queda_pegado_en_tactil(client):
+    app = texto(client, HOJAS[1])
+
+    con_raton = re.findall(r"@media \(hover: hover\) \{\s*\.nombre-producto:hover \{[^}]*\}", app)
+    assert len(con_raton) == 1 and app.count(".nombre-producto:hover") == 1
+    # El foco de teclado no depende de esa consulta.
+    assert "outline: 2px solid var(--color-acento)" in regla(app, ".nombre-producto:focus-visible::after")
+
+
 def test_rf16_marca_acuaviver(client):
     for ruta in ("/", "/admin", "/producto/1", "/producto/999999", "/static/js/tienda.js"):
         pagina = texto(client, ruta)

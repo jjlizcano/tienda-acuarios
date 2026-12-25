@@ -336,7 +336,10 @@
     background: currentColor;
   }
 
-  .nombre-producto:hover { color: var(--color-acento); }
+  /* Solo con ratón: en táctil el :hover se quedaría pegado al volver del producto. */
+  @media (hover: hover) {
+    .nombre-producto:hover { color: var(--color-acento); }
+  }
   /* El enlace del nombre se extiende sobre toda la tarjeta, borde incluido (RF-16 CA8 y CA9). El
      foco se dibuja en esa capa: en el texto lo recortaría el line-clamp del título. */
   .nombre-producto::after {
