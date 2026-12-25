@@ -374,6 +374,9 @@ def test_rf13_los_botones_de_la_ficha_llevan_icono(client):
     app = texto(client, HOJAS[1])
     assert "flex: none" in regla(app, ".btn > svg")
     # A 320 px, "Preguntar por WhatsApp" cabe en 2 líneas y el texto no separa el icono.
-    assert 'class="acciones-ficha grid grid-cols-2 gap-2"' in ficha
-    assert "padding-inline: 0.375rem" in regla(app, ".acciones-ficha > .btn")
+    assert 'class="acciones-ficha grid gap-2"' in ficha  # sin grid-cols-2, que ganaría a la hoja
+    # Con la letra al 200 % las columnas (en rem) no caben y los botones se apilan, sin salirse.
+    assert "minmax(min(100%, 7.5rem), 1fr)" in regla(app, ".acciones-ficha")
+    assert "padding-inline: 0.25rem" in regla(app, ".acciones-ficha > .btn")
+    assert "width: 1.125rem" in regla(app, ".acciones-ficha > .btn > svg")
     assert "max-width: 7em" in regla(app, ".acciones-ficha > .btn > span")

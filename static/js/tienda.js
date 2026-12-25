@@ -692,7 +692,7 @@ function renderDetalle(destino = $("detalle-contenido")) {
         <button type="button" data-dato="agregar" data-agregar-detalle ${agotado ? "disabled" : ""} class="btn btn-primario btn-lg">
           ${agotado ? "Agotado" : `${SVG_CARRITO}Agregar al carrito`}
         </button>
-        <div class="acciones-ficha grid grid-cols-2 gap-2">
+        <div class="acciones-ficha grid gap-2">
           <button type="button" data-compartir class="btn btn-secundario">${SVG_COMPARTIR}Compartir</button>
           <a data-dato="whatsapp" href="${escaparHTML(whatsapp)}" target="_blank" rel="noopener" class="btn btn-secundario">
             ${SVG_WHATSAPP}<span>Preguntar por WhatsApp</span>

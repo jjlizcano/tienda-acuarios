@@ -108,9 +108,12 @@
   .btn-sm { padding: 0.375rem var(--esp-3); border-radius: var(--radio-sm); font-size: var(--texto-xs); }
   .btn-lg { padding: var(--esp-3) var(--esp-4); font-size: var(--texto-md); }
   .btn > svg { flex: none; width: 1.25rem; height: 1.25rem; } /* sin flex: none, un texto en 2 líneas lo encoge */
-  /* "Compartir" y "Preguntar por WhatsApp" van a media columna: con menos aire a los lados, el segundo
-     sigue en 2 líneas a 320 px. Su texto se acota para que no ocupe el hueco sobrante y separe el icono. */
-  .acciones-ficha > .btn { gap: 0.375rem; padding-inline: 0.375rem; }
+  /* "Compartir" y "Preguntar por WhatsApp" van a media columna: con poco aire e icono algo menor, el
+     segundo sigue en 2 líneas a 320 px, también con barra de desplazamiento. Con la letra ampliada no
+     caben dos columnas (van en rem) y pasan a una. El texto se acota para que no separe el icono. */
+  .acciones-ficha { grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr)); }
+  .acciones-ficha > .btn { gap: 0.25rem; padding-inline: 0.25rem; }
+  .acciones-ficha > .btn > svg { width: 1.125rem; height: 1.125rem; }
   .acciones-ficha > .btn > span { max-width: 7em; }
 
   .btn:disabled {
