@@ -84,6 +84,7 @@ function renderCarrito() {
   $("contador-carrito").textContent = unidades;
   $("subtotal").textContent = cop(subtotal);
   $("btn-finalizar").disabled = items.length === 0;
+  pintarInsignias();
 
   const lista = $("items-carrito");
   if (items.length === 0) {
@@ -108,6 +109,18 @@ function renderCarrito() {
         </div>
       </div>
     </li>`).join("");
+}
+
+/** Cada botón de carrito de las tarjetas muestra cuántas unidades de ese producto hay (RF-16 CA4). */
+function pintarInsignias() {
+  for (const boton of $("catalogo").querySelectorAll("[data-agregar]")) {
+    const cantidad = estado.carrito[boton.dataset.agregar]?.cantidad ?? 0;
+    const insignia = boton.querySelector(".insignia-carrito");
+    insignia.textContent = cantidad;
+    insignia.hidden = cantidad === 0;
+    const nombre = `Agregar ${boton.dataset.nombre} al carrito`;
+    boton.setAttribute("aria-label", cantidad ? `${nombre}, ${cantidad} en el carrito` : nombre);
+  }
 }
 
 function abrirCarrito(abrir) {
@@ -160,6 +173,17 @@ async function cargarProductos() {
   }
 }
 
+const SVG_CARRITO = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 3h1.39c.51 0 .96.34 1.09.84l.38 1.44m0 0L6.6 12.1a1.5 1.5 0 0 0 1.46 1.15h9.2a1.5 1.5 0 0 0 1.45-1.1l1.62-5.97a.75.75 0 0 0-.72-.95H5.11ZM9 19.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Zm9.75 0a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Z"/></svg>`;
+
+// Entre nombre y descripción van 4 líneas (RF-16 CA10). Cuántas ocupa el nombre depende del
+// ancho y de la fuente, así que se vuelve a medir cada vez que cambia su tamaño.
+const observadorNombres = new ResizeObserver((entradas) => {
+  for (const { target } of entradas) {
+    const linea = parseFloat(getComputedStyle(target).lineHeight);
+    target.classList.toggle("dos-lineas", target.offsetHeight > linea * 1.5);
+  }
+});
+
 function renderCatalogo() {
   const { productos } = estado;
   $("estado").textContent = productos.length
@@ -173,21 +197,29 @@ function renderCatalogo() {
       <div class="imagen-producto">
         ${htmlFoto(p, { lazy: true })}
       </div>
-      <div class="flex flex-1 flex-col p-3 sm:p-4">
+      <div class="flex flex-1 flex-col p-2 sm:p-4">
         <p class="meta truncate text-xs">${escaparHTML(p.categoria)}</p>
-        <h3 class="mt-1 line-clamp-2 text-sm font-semibold leading-snug sm:text-base">
+        <h3 class="mt-1 line-clamp-2 text-sm font-semibold leading-5 sm:text-base">
           <a href="/producto/${p.id}" data-detalle="${p.id}" class="nombre-producto">${escaparHTML(p.nombre)}</a>
         </h3>
-        <p class="descripcion-tarjeta mt-1 line-clamp-2">${escaparHTML(p.descripcion)}</p>
+        <p class="descripcion-tarjeta mt-1">${escaparHTML(p.descripcion)}</p>
         <div class="mt-auto pt-4">
           <p class="precio text-xl leading-7">${cop(p.precio)}</p>
           <p class="stock mt-1 ${agotado ? "agotado" : "disponible"}">
             ${agotado ? "Agotado" : `${p.stock} disponibles`}
           </p>
+          <button type="button" data-agregar="${p.id}" ${agotado ? "disabled" : ""} class="btn-agregar"
+            data-nombre="${escaparHTML(p.nombre)}" aria-label="Agregar ${escaparHTML(p.nombre)} al carrito">
+            ${SVG_CARRITO}<span class="insignia-carrito" aria-hidden="true" hidden></span>
+          </button>
         </div>
       </div>
     </article>`;
   }).join("");
+  pintarInsignias();
+
+  observadorNombres.disconnect();
+  $("catalogo").querySelectorAll(".tarjeta h3").forEach((h3) => observadorNombres.observe(h3));
 }
 
 // ---------- Detalle de producto (RF-13) ----------
@@ -507,7 +539,12 @@ $("catalogo").addEventListener("click", (e) => {
   if (enlace && e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
     e.preventDefault();
     abrirDetalle(Number(enlace.dataset.detalle), true);
+    return;
   }
+  const boton = e.target.closest("[data-agregar]");
+  if (!boton) return;
+  const producto = estado.productos.find((p) => p.id === Number(boton.dataset.agregar));
+  if (producto) agregarAlCarrito(producto);
 });
 
 $("items-carrito").addEventListener("click", (e) => {
