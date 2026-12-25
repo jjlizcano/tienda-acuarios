@@ -1,6 +1,8 @@
 """RF-33: quien ya visitó la tienda recibe la versión nueva del CSS y del JavaScript."""
 
 import hashlib
+import html
+import json
 import os
 import re
 import shutil
@@ -25,7 +27,7 @@ PAGINAS = {
 
 def enlaces(pagina: str) -> dict[str, str | None]:
     """{archivo: versión} de cada .css y .js propio que la página enlaza."""
-    return dict(re.findall(r'"/static/((?:css|js)/[^"?]+)(?:\?v=([0-9a-f]+))?"', pagina))
+    return dict(re.findall(r'(?:href|src)="/static/((?:css|js)/[^"?]+)(?:\?v=([0-9a-f]+))?"', pagina))
 
 
 @pytest.fixture
@@ -96,3 +98,20 @@ def test_un_archivo_inexistente_con_version_sigue_dando_404(client):
     respuesta = client.get("/static/css/no-existe.css", params={"v": "000000000000"})
 
     assert respuesta.status_code == 404 and "immutable" not in respuesta.headers.get("Cache-Control", "")
+
+
+@pytest.mark.parametrize("campo", ["nombre", "descripcion"])
+def test_un_producto_que_menciona_un_archivo_estatico_no_rompe_su_pagina(client, campo):
+    texto = 'A "/static/js/no.js" src="/static/js/no.js" href="/static/css/app.css" x'
+    datos = {"nombre": "Producto de prueba", "descripcion": "Descripción de prueba", "precio": 1000, "stock": 1,
+             "categoria_id": client.get("/api/categorias").json()[0]["id"], campo: texto}
+    creado = client.post("/api/productos", json=datos, headers={"X-Admin-Token": "token-de-prueba"})
+    assert creado.status_code == 201, creado.text
+
+    respuesta = client.get(f"/producto/{creado.json()['id']}")
+
+    assert respuesta.status_code == 200
+    bloque = re.search(r'<script type="application/ld\+json">(.*?)</script>', respuesta.text).group(1)
+    assert json.loads(bloque)[{"nombre": "name", "descripcion": "description"}[campo]] == texto
+    assert html.escape(texto) in respuesta.text  # tal cual en las etiquetas, sin versión añadida
+    assert set(enlaces(respuesta.text)) == TIENDA

@@ -171,8 +171,11 @@ def respuesta_html(
     pagina: str, status_code: int = status.HTTP_200_OK, headers: dict[str, str] | None = None
 ) -> HTMLResponse:
     """Toda página sale por aquí (RF-33): sus .css y .js van con la versión, y el HTML no se reutiliza sin preguntar."""
+    # Solo atributos href/src: en los datos de la BD las comillas van escapadas, así que ninguno puede coincidir.
     pagina = re.sub(
-        r'"/static/((?:css|js)/[^"?]+)"', lambda m: f'"/static/{m[1]}?v={version_estatico(m[1])}"', pagina
+        r'\b(href|src)="/static/((?:css|js)/[^"?]+)"',
+        lambda m: f'{m[1]}="/static/{m[2]}?v={version_estatico(m[2])}"',
+        pagina,
     )
     return HTMLResponse(pagina, status_code=status_code, headers={"Cache-Control": "no-cache", **(headers or {})})
 
