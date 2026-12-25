@@ -16,7 +16,8 @@ def test_paginas_enlazan_las_hojas_de_estilo(client):
     for ruta in ("/", "/admin"):
         pagina = texto(client, ruta)
         assert "<style" not in pagina
-        posiciones = [pagina.index(f'<link rel="stylesheet" href="{hoja}">') for hoja in HOJAS]
+        enlaces = [re.search(rf'<link rel="stylesheet" href="{re.escape(hoja)}\?v=[0-9a-f]{{12}}">', pagina) for hoja in HOJAS]
+        posiciones = [enlace.start() for enlace in enlaces]
         assert posiciones == sorted(posiciones)  # primero las variables
 
     for hoja in HOJAS:
@@ -144,7 +145,7 @@ def test_rf16_inventario_de_admin_usa_el_placeholder(client):
     admin = texto(client, "/static/js/admin.js")
 
     # comun.js se carga antes que admin.js, así que htmlFoto está disponible.
-    assert admin_html.index('src="/static/js/comun.js"') < admin_html.index('src="/static/js/admin.js"')
+    assert admin_html.index('src="/static/js/comun.js?v=') < admin_html.index('src="/static/js/admin.js?v=')
     assert 'htmlFoto(p, { clase: `miniatura w-14' in admin
     assert "escaparHTML(p.imagen_url)" not in admin and "<img" not in admin
     # La miniatura comparte el contenedor 1:1 sin recorte sobre fondo neutro.

@@ -1,5 +1,7 @@
 """RF-24 · Datos del negocio y pie de página. Todos los datos son ficticios."""
 
+import re
+
 import pytest
 from alembic import command
 from fastapi.testclient import TestClient
@@ -143,7 +145,7 @@ def test_pie_en_tienda_detalle_y_pagina_no_disponible(client):
     no_disponible = client.get("/producto/999999")
     assert no_disponible.status_code == 404
     assert '<footer id="pie" class="pie"><div id="pie-datos"></div>' in no_disponible.text
-    assert '<script src="/static/js/comun.js"></script>' in no_disponible.text
+    assert re.search(r'<script src="/static/js/comun\.js\?v=[0-9a-f]{12}"></script>', no_disponible.text)
     assert "cargarPie()" in no_disponible.text
 
     assert "function htmlPie(" in comun and 'querySelector("#pie-datos")' in comun
