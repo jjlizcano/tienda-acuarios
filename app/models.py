@@ -112,3 +112,11 @@ class PedidoItem(Base):
     subtotal: Mapped[int] = mapped_column(Integer)
 
     pedido: Mapped[Pedido] = relationship(back_populates="items")
+
+
+class IntencionPedido(Base):
+    __tablename__ = "intenciones_pedido"
+
+    huella: Mapped[bytes] = mapped_column(primary_key=True)
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    pedido_id: Mapped[int | None] = mapped_column(ForeignKey("pedidos.id"), unique=True)

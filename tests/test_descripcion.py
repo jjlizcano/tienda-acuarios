@@ -131,8 +131,12 @@ def test_migracion_0011_conserva_todo(bd_vacia):
     columnas = {c["name"]: c for c in inspect(engine).get_columns("productos")}
     assert columnas["descripcion"]["type"].length == 2000 and not columnas["descripcion"]["nullable"]
     with engine.connect() as conn:
-        assert compare_metadata(MigrationContext.configure(conn), Base.metadata) == []
+        diferencias = compare_metadata(MigrationContext.configure(conn), Base.metadata)
+        assert [(op, tabla.name) for op, tabla in diferencias] == [("add_table", "intenciones_pedido")]
     comprobar_restricciones(categoria)
+    command.upgrade(configuracion_alembic(), "0012")
+    with engine.connect() as conn:
+        assert compare_metadata(MigrationContext.configure(conn), Base.metadata) == []
 
 
 def test_migracion_0011_bajar_no_corta_textos(bd_vacia):
