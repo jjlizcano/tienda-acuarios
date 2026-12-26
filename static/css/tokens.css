@@ -15,6 +15,8 @@
   --color-texto-2: #475569;
   --color-acento: #0369A1;
   --color-acento-hover: #075985;
+  --color-acento-suave: #E0F2FE; /* fondo de una acción secundaria, con texto de acento (RF-34) */
+  --color-acento-suave-hover: #BAE6FD;
   --color-disponible: #0F766E;
   --color-peligro: #B91C1C;
   --color-velo: rgb(15 23 42 / 0.45);
