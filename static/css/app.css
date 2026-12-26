@@ -187,7 +187,10 @@
   }
 
   /* ---------- Tienda: categorías ---------- */
-  .barra-categorias { scrollbar-width: none; }
+  .barra-categorias { scrollbar-width: none; min-height: 4.1875rem; } /* una fila de chips (RF-31) */
+  .estado-catalogo { min-height: 1.25rem; }
+  /* El pie queda bajo la pantalla mientras cargan los productos: no salta (RF-31 CA1). */
+  .contenido-tienda { min-height: 100vh; }
 
   .chip {
     flex-shrink: 0;
@@ -240,6 +243,11 @@
     .tarjeta { transition: border-color 0.15s; }
     .tarjeta:hover { transform: none; }
   }
+
+  /* Tarjetas vacías mientras carga el catálogo (RF-31 CA1): grises y quietas. */
+  .tarjeta.esqueleto:hover { transform: none; border-color: var(--color-borde); box-shadow: none; }
+  .hueso { display: block; flex-shrink: 0; border-block: 0.1875rem solid var(--color-superficie); background: var(--color-borde); }
+  .esqueleto .btn-agregar { background: var(--color-borde); box-shadow: none; cursor: default; }
 
   /* Galería del detalle (RF-18 CA5): flechas e indicador sobre la foto. */
   .galeria { position: relative; }

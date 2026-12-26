@@ -35,13 +35,16 @@
     </div>
   </header>
 
-  <main class="mx-auto max-w-7xl px-4 pb-16 sm:px-6">
+  <main class="contenido-tienda mx-auto max-w-7xl px-4 pb-16 sm:px-6">
     <h1 class="sr-only">Catálogo de productos de acuariofilia</h1>
 
     <!-- Filtros por categoría -->
     <nav id="categorias" aria-label="Categorías" class="barra-categorias -mx-4 flex gap-2 overflow-x-auto px-4 py-4 sm:-mx-6 sm:px-6 lg:flex-wrap"></nav>
 
-    <p id="estado" class="meta num mb-3 text-sm" aria-live="polite"></p>
+    <p id="estado" class="estado-catalogo meta num mb-3 text-sm" aria-live="polite"></p>
+    <!-- Salidas (RF-31 CA2), fuera del aviso para que no se lean como parte de él -->
+    <button id="reintentar" type="button" class="btn btn-secundario mb-3 hidden">Reintentar</button>
+    <button id="ver-todos" type="button" class="btn btn-secundario mb-3 hidden">Ver todos los productos</button>
 
     <!-- Catálogo -->
     <section id="catalogo" class="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4 lg:gap-5"></section>

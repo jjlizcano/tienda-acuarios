@@ -6,6 +6,9 @@ const estado = {
   categoria: "",
   busqueda: "",
   productos: [],
+  cargado: false, // ya llegó algún listado: hasta entonces se ven tarjetas vacías (RF-31 CA1)
+  categorias: null, // nombres, de /api/categorias
+  conProductos: null, // nombres con algún producto, de la primera carga completa (RF-31 CA3)
   // id -> { id, nombre, precio, stock, imagen_url, cantidad }
   carrito: cargarCarrito(),
   whatsapp: "", // número de la tienda (RF-14), solo dígitos; vacío si no está configurado
@@ -140,10 +143,29 @@ function actualizarBloqueoFondo() {
 
 // ---------- Catálogo ----------
 
+let pidiendoCategorias = false;
+
+/** Si falla, la vuelve a pedir la siguiente carga de productos (RF-31 CA2). */
 async function cargarCategorias() {
-  const categorias = await api("/api/categorias"); // [{id, nombre}]
-  const nav = $("categorias");
-  nav.innerHTML = ["", ...categorias.map((c) => c.nombre)].map((nombre) => `
+  if (pidiendoCategorias) return;
+  pidiendoCategorias = true;
+  try {
+    const categorias = await api("/api/categorias"); // [{id, nombre}]
+    estado.categorias = categorias.map((c) => c.nombre);
+    pintarCategorias();
+  } catch {
+    // Sin aviso propio: el del catálogo ya lo dice.
+  } finally {
+    pidiendoCategorias = false;
+  }
+}
+
+/** Se pinta una vez, cuando ya llegaron las categorías y los productos, en el orden que sea. */
+function pintarCategorias() {
+  const { categorias, conProductos } = estado;
+  if (!categorias || !conProductos) return;
+  const nombres = categorias.filter((nombre) => conProductos.has(nombre));
+  $("categorias").innerHTML = ["", ...nombres].map((nombre) => `
     <button type="button" data-categoria="${escaparHTML(nombre)}" class="chip">
       ${nombre ? escaparHTML(nombre) : "Todos"}
     </button>`).join("");
@@ -156,21 +178,84 @@ function marcarCategoriaActiva() {
   }
 }
 
+let completasEnCurso = 0;
+
+/** Pide un listado; del completo (sin parámetros) salen las categorías con productos (RF-31 CA3). */
+async function pedirProductos(consulta) {
+  const completa = !consulta;
+  if (completa) completasEnCurso++;
+  try {
+    const productos = await api(`/api/productos?${consulta}`);
+    // Aunque ya se haya pedido otra cosa, la carga completa sirve para saber qué categorías hay.
+    if (completa && !estado.conProductos) {
+      estado.conProductos = new Set(productos.map((p) => p.categoria));
+      pintarCategorias();
+    }
+    return productos;
+  } finally {
+    if (completa) completasEnCurso--;
+  }
+}
+
 let peticionActual = 0;
 async function cargarProductos() {
   const id = ++peticionActual;
   const params = new URLSearchParams();
   if (estado.categoria) params.set("categoria", estado.categoria);
   if (estado.busqueda) params.set("q", estado.busqueda);
+  const consulta = params.toString();
+  const completa = !consulta;
+  // Lo que le falte a la barra se vuelve a pedir, también si se reintenta o se busca con un filtro.
+  if (!estado.categorias) cargarCategorias();
+  if (!completa && !estado.conProductos && !completasEnCurso) pedirProductos("").catch(() => {});
+  // Al filtrar o buscar se conserva lo que ya se ve hasta que llegue lo nuevo (RF-31 CA1).
+  if (!estado.cargado) $("catalogo").innerHTML = HTML_ESQUELETO.repeat(8);
   try {
-    const productos = await api(`/api/productos?${params}`);
+    const productos = await pedirProductos(consulta);
     if (id !== peticionActual) return; // llegó una respuesta más nueva
     estado.productos = productos;
-    sincronizarCarrito(productos, !estado.categoria && !estado.busqueda);
+    estado.cargado = true;
+    sincronizarCarrito(productos, completa);
     renderCatalogo();
+    mostrarSalida(!productos.length && !completa ? "ver-todos" : null);
   } catch (err) {
-    $("estado").textContent = `No se pudo cargar el catálogo: ${err.message}`;
+    if (id !== peticionActual) return;
+    if (!estado.cargado) $("catalogo").innerHTML = "";
+    $("estado").textContent = `No se pudo cargar el catálogo. ${err.message}`;
+    mostrarSalida("reintentar");
   }
+}
+
+/** Deja a la vista una sola salida (o ninguna) sin que el foco se pierda al ocultar la otra. */
+function mostrarSalida(visible) {
+  const teniaFoco = ["reintentar", "ver-todos"].includes(document.activeElement?.id);
+  for (const id of ["reintentar", "ver-todos"]) $(id).classList.toggle("hidden", id !== visible);
+  if (!teniaFoco) return;
+  const destino = visible ? $(visible) : $("catalogo").querySelector("[data-detalle]");
+  destino?.focus({ preventScroll: true });
+}
+
+/** Tarjeta vacía con las medidas de la real, fuera del árbol de accesibilidad (RF-31 CA1). */
+const HTML_ESQUELETO = `
+  <div class="tarjeta esqueleto flex min-w-0 flex-col" aria-hidden="true">
+    <div class="imagen-producto"></div>
+    <div class="flex flex-1 flex-col p-2 sm:p-4">
+      <span class="hueso h-4 w-1/3"></span>
+      <span class="hueso mt-1 h-5 w-4/5"></span>
+      <span class="hueso mt-1 h-5 w-full"></span>
+      <span class="hueso mt-1 h-5 w-full"></span>
+      <span class="hueso mt-1 h-5 w-2/3"></span>
+      <div class="mt-auto pt-4">
+        <span class="hueso h-7 w-1/2"></span>
+        <span class="hueso mt-1 h-5 w-2/5"></span>
+      </div>
+    </div>
+    <span class="btn-agregar"></span>
+  </div>`;
+
+/** "1 disponible" / "3 disponibles" (RF-31 CA3). */
+function textoStock(p) {
+  return `${p.stock} disponible${p.stock === 1 ? "" : "s"}`;
 }
 
 const SVG_CARRITO = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 3h1.39c.51 0 .96.34 1.09.84l.38 1.44m0 0L6.6 12.1a1.5 1.5 0 0 0 1.46 1.15h9.2a1.5 1.5 0 0 0 1.45-1.1l1.62-5.97a.75.75 0 0 0-.72-.95H5.11ZM9 19.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Zm9.75 0a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Z"/></svg>`;
@@ -206,7 +291,7 @@ function renderCatalogo() {
         <div class="mt-auto pt-4">
           <p class="precio text-xl leading-7">${cop(p.precio)}</p>
           <p class="stock mt-1 ${agotado ? "agotado" : "disponible"}">
-            ${agotado ? "Agotado" : `${p.stock} disponibles`}
+            ${agotado ? "Agotado" : textoStock(p)}
           </p>
           <button type="button" data-agregar="${p.id}" ${agotado ? "disabled" : ""} class="btn-agregar"
             data-nombre="${escaparHTML(p.nombre)}" aria-label="Agregar ${escaparHTML(p.nombre)} al carrito">
@@ -597,7 +682,7 @@ function renderDetalle(destino = $("detalle-contenido")) {
         <div class="pt-2">
           <p data-dato="precio" class="precio text-2xl">${cop(p.precio)}</p>
           <p data-dato="stock" class="stock mt-1 ${agotado ? "agotado" : "disponible"}">
-            ${agotado ? "Agotado" : `${p.stock} disponibles`}
+            ${agotado ? "Agotado" : textoStock(p)}
           </p>
         </div>
         <button type="button" data-dato="agregar" data-agregar-detalle ${agotado ? "disabled" : ""} class="btn btn-primario btn-lg">
@@ -728,6 +813,21 @@ $("categorias").addEventListener("click", (e) => {
   cargarProductos();
 });
 
+$("reintentar").addEventListener("click", () => {
+  $("estado").textContent = "Cargando…"; // si vuelve a fallar, el aviso cambia y se anuncia de nuevo
+  if (!estado.configuracion) cargarConfiguracion().catch(() => {});
+  cargarProductos();
+});
+
+$("ver-todos").addEventListener("click", () => {
+  clearTimeout(temporizadorBusqueda);
+  $("buscador").value = "";
+  estado.busqueda = "";
+  estado.categoria = "";
+  marcarCategoriaActiva();
+  cargarProductos();
+});
+
 $("catalogo").addEventListener("click", (e) => {
   const enlace = e.target.closest("[data-detalle]");
   // Ctrl/Cmd/Shift + clic abren /producto/<id> en otra pestaña, como un enlace normal.
@@ -798,7 +898,6 @@ window.addEventListener("popstate", (e) => {
 });
 
 renderCarrito();
-cargarCategorias().catch(() => {});
 cargarConfiguracion().catch(() => {});
 cargarProductos();
 if (idProductoEnRuta() !== null) abrirDetalle(idProductoEnRuta(), false, false); // entrada directa

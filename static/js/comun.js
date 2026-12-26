@@ -23,10 +23,16 @@ function escaparHTML(texto) {
  */
 async function api(url, opciones = {}) {
   const json = !(opciones.body instanceof FormData);
-  const resp = await fetch(url, {
-    ...opciones,
-    headers: { ...(json ? { "Content-Type": "application/json" } : {}), ...(opciones.headers || {}) },
-  });
+  let resp;
+  try {
+    resp = await fetch(url, {
+      ...opciones,
+      headers: { ...(json ? { "Content-Type": "application/json" } : {}), ...(opciones.headers || {}) },
+    });
+  } catch {
+    // Red caída: el mensaje del navegador ("Failed to fetch") no está en español (RF-31 CA2).
+    throw new Error("No hay conexión con la tienda. Revisa tu internet.");
+  }
   const datos = await resp.json().catch(() => null);
   if (!resp.ok) {
     let mensaje = `Error ${resp.status}`;
