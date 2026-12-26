@@ -124,6 +124,7 @@ function renderCarrito() {
   $("btn-finalizar").disabled = estado.enviando || contarUnidades(items) === 0;
   $("texto-finalizar").textContent = estado.enviando ? "Guardando pedido…" : "Finalizar pedido por WhatsApp";
   pintarInsignias();
+  pintarEnCarrito();
 
   const lista = $("items-carrito");
   if (items.length === 0) {
@@ -161,6 +162,31 @@ function pintarInsignias() {
     const nombre = `Agregar ${boton.dataset.nombre} al carrito`;
     boton.setAttribute("aria-label", cantidad ? `${nombre}, ${cantidad} en el carrito` : nombre);
   }
+}
+
+// Por debajo de 640 px, precio y botones de la ficha van en una barra fija al fondo (RF-32).
+const enCelular = matchMedia("(max-width: 639px)");
+
+/**
+ * Si el producto de la ficha está en el carrito, dice cuántas unidades hay y «Ver carrito» pasa a ser un botón
+ * con el total (RF-32 CA2). Solo toca esos dos elementos: ni las fotos ni el foco. En el celular el botón sube a
+ * la barra, junto al precio; si no, va al final de la ficha.
+ */
+function pintarEnCarrito(destino = $("detalle-contenido")) {
+  const aviso = destino.querySelector("[data-en-carrito]");
+  if (!aviso || !productoEnDetalle) return; // sin producto, la ficha se está cerrando: se deja como está
+  const cantidad = estado.carrito[productoEnDetalle.id]?.cantidad ?? 0;
+  aviso.hidden = !cantidad;
+  aviso.textContent = cantidad ? `${cantidad} en el carrito` : "";
+
+  const ver = destino.querySelector("[data-ver-carrito]");
+  ver.className = cantidad ? "btn btn-secundario" : "enlace cursor-pointer text-sm";
+  ver.textContent = cantidad ? `Ver carrito (${contarUnidades(itemsCarrito())})` : "Ver carrito";
+  const sitio = destino.querySelector(cantidad && enCelular.matches ? ".barra-precio" : ".columna-ficha");
+  if (ver.parentElement === sitio) return;
+  const enfocado = document.activeElement === ver;
+  sitio.append(ver);
+  if (enfocado) ver.focus({ preventScroll: true });
 }
 
 function panelAbierto() {
@@ -884,6 +910,28 @@ function moverGaleria(paso) {
   fundirFoto(fotoDetalleHTML());
 }
 
+const DESLIZAR_MIN_PX = 40;
+const BORDE_ATRAS_PX = 24; // en iPhone, deslizar desde el borde izquierdo es «Atrás»
+let deslizamiento = null;
+
+const ampliada = () => (window.visualViewport?.scale ?? 1) > 1.01;
+
+function empezarDeslizamiento(e) {
+  // Un segundo dedo es ampliar; con la página ampliada, arrastrar la mueve.
+  const vale = e.isPrimary && e.pointerType !== "mouse" && e.clientX > BORDE_ATRAS_PX && !ampliada()
+    && e.target.closest(".galeria");
+  deslizamiento = vale ? { id: e.pointerId, x: e.clientX, y: e.clientY } : null;
+}
+
+/** A la izquierda, la foto siguiente; a la derecha, la anterior. Lo vertical lo desplaza el navegador. */
+function terminarDeslizamiento(e) {
+  if (deslizamiento?.id !== e.pointerId) return;
+  const dx = e.clientX - deslizamiento.x;
+  const dy = e.clientY - deslizamiento.y;
+  deslizamiento = null;
+  if (Math.abs(dx) >= DESLIZAR_MIN_PX && Math.abs(dx) > Math.abs(dy) * 1.5) moverGaleria(dx < 0 ? 1 : -1);
+}
+
 let cambioFoto = 0;
 
 /**
@@ -942,20 +990,29 @@ function renderDetalle(destino = $("detalle-contenido")) {
         </div>
         ${htmlControlesGaleria()}
       </div>
-      <div class="flex flex-col gap-3 p-5 sm:p-6 sm:pt-14">
+      <div class="columna-ficha flex flex-col gap-3 p-5 sm:p-6 sm:pt-14">
         <p data-dato="categoria" class="meta text-xs">${escaparHTML(p.categoria)}</p>
         <h2 id="detalle-nombre" data-dato="nombre" class="text-2xl font-bold leading-tight">${escaparHTML(p.nombre)}</h2>
         <p data-dato="descripcion" class="meta whitespace-pre-line text-sm">${escaparHTML(p.descripcion)}</p>
-        <div class="pt-2">
-          <p data-dato="precio" class="precio text-2xl">${cop(p.precio)}</p>
+        <div class="barra-compra">
+          <div class="barra-precio sm:pt-2">
+            <div>
+              <p data-dato="precio" class="precio text-2xl">${cop(p.precio)}</p>
+              <p data-en-carrito class="meta num text-xs" hidden></p>
+            </div>
+          </div>
+          <div class="barra-botones">
+            <button type="button" data-dato="comprar" data-comprar-ahora ${agotado ? "disabled" : ""} class="btn btn-primario btn-lg">Comprar ahora</button>
+            <button type="button" data-dato="agregar" data-agregar-detalle ${agotado ? "disabled" : ""} class="btn btn-suave btn-lg">
+              ${agotado ? "Agotado" : `${SVG_CARRITO}Agregar al carrito`}
+            </button>
+          </div>
+        </div>
+        <div class="ficha-stock">
           <p data-dato="stock" class="stock mt-1 ${agotado ? "agotado" : "disponible"}">
             ${agotado ? "Agotado" : textoStock(p)}
           </p>
         </div>
-        <button type="button" data-dato="comprar" data-comprar-ahora ${agotado ? "disabled" : ""} class="btn btn-primario btn-lg">Comprar ahora</button>
-        <button type="button" data-dato="agregar" data-agregar-detalle ${agotado ? "disabled" : ""} class="btn btn-suave btn-lg">
-          ${agotado ? "Agotado" : `${SVG_CARRITO}Agregar al carrito`}
-        </button>
         <div class="acciones-ficha">
           <a data-dato="whatsapp" href="${escaparHTML(whatsapp)}" target="_blank" rel="noopener" class="btn btn-secundario">
             ${SVG_WHATSAPP}<span>Preguntar por WhatsApp</span>
@@ -970,6 +1027,18 @@ function renderDetalle(destino = $("detalle-contenido")) {
       ${pie && `<div class="pie-grupos">${pie}</div>`}
       ${document.querySelector("#pie .pie-legal").outerHTML}
     </footer>`;
+  pintarEnCarrito(destino);
+  if (destino === $("detalle-contenido")) medirBarra();
+}
+
+// El alto de la barra fija (cambia con «N en el carrito» o la letra grande) es lo que la ficha deja libre abajo.
+const observadorBarra = new ResizeObserver(([{ target }]) => {
+  $("detalle-contenido").style.setProperty("--alto-barra", `${target.offsetHeight}px`);
+});
+
+function medirBarra() {
+  observadorBarra.disconnect();
+  observadorBarra.observe($("detalle-contenido").querySelector(".barra-compra"));
 }
 
 let fichaPreparada = false;
@@ -1224,6 +1293,15 @@ $("detalle").addEventListener("click", (e) => {
     cerrarDetalle();
   }
 });
+
+$("detalle").addEventListener("pointerdown", empezarDeslizamiento);
+$("detalle").addEventListener("pointerup", terminarDeslizamiento);
+$("detalle").addEventListener("pointercancel", () => { deslizamiento = null; });
+// Con la página ampliada, la foto vuelve a dejar moverla hacia los lados.
+window.visualViewport?.addEventListener("resize", () => {
+  document.documentElement.toggleAttribute("data-ampliada", ampliada());
+});
+enCelular.addEventListener("change", () => pintarEnCarrito());
 
 // "Atrás" y "Adelante" abren o cierran el detalle según la URL.
 window.addEventListener("popstate", (e) => {
