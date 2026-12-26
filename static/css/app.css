@@ -460,10 +460,7 @@
   /* De la tarjeta a la ficha (RF-30): la tarjeta (ficha-caja) crece hasta ser la ficha y su foto y sus
      textos, nombrados por tienda.js, van de un sitio al otro. Mientras dura, la página no recibe clics:
      máximo 300 ms. */
-  ::view-transition-group(*) {
-    animation-duration: 280ms;
-    animation-timing-function: cubic-bezier(.2, 0, 0, 1);
-  }
+  ::view-transition-group(*) { animation-name: none; } /* el movimiento lo pone moverPiezas */
   /* Los textos crecen con su caja y centrados en ella: el interlineado no es igual en los dos extremos. */
   ::view-transition-old(*), ::view-transition-new(*) {
     inset-block: 0;
@@ -471,7 +468,11 @@
     animation-duration: 200ms;
   }
   ::view-transition-old(root), ::view-transition-new(root) { margin: 0; }
-  ::view-transition-old(foto-producto), ::view-transition-new(foto-producto) { animation-duration: 280ms; }
+  /* En escritorio los textos rodean la foto; lo que no quepa pasa por detrás, no por encima. */
+  ::view-transition-group(foto-fondo), ::view-transition-group(foto-producto) { z-index: 1; }
+  ::view-transition-group(tarjeta-boton), ::view-transition-group(ficha-anterior), ::view-transition-group(ficha-siguiente),
+  ::view-transition-group(ficha-indicador), ::view-transition-group(ficha-cerrar), ::view-transition-group(aviso) { z-index: 2; }
+  ::view-transition-old(foto-producto), ::view-transition-new(foto-producto) { animation-duration: 240ms; }
 
   /* La caja la pinta la transición, sin estirar borde ni esquinas. De la tarjeta no se ve otra copia; lo
      que solo tiene la ficha (botones y pie) va a su tamaño y se descubre dentro de la caja. */
@@ -488,7 +489,7 @@
     width: auto;
     height: auto;
     margin: 0;
-    animation-duration: 280ms;
+    animation-duration: 240ms;
   }
   [data-ficha="abriendo"]::view-transition-old(ficha-caja), [data-ficha="cerrando"]::view-transition-new(ficha-caja) { display: none; }
 
@@ -499,7 +500,7 @@
     margin: 0;
     object-fit: contain;
     object-position: 0 0;
-    animation-duration: 280ms;
+    animation-duration: 240ms;
   }
   [data-ficha="abriendo"]::view-transition-old(texto-descripcion), [data-ficha="cerrando"]::view-transition-new(texto-descripcion) { width: auto; height: auto; }
   ::view-transition-old(texto-descripcion) { animation-name: texto-se-va; }

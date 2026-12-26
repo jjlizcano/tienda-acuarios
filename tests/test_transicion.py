@@ -32,7 +32,7 @@ def test_la_caja_la_foto_y_los_textos_llevan_el_mismo_nombre_en_los_dos_extremos
     for nombre in ("ficha-caja", "foto-fondo", "foto-producto", "texto-categoria", "texto-descripcion",
                    "texto-precio", "texto-stock"):
         assert f'"{nombre}":' in tarjeta and f'"{nombre}":' in ficha
-    assert "`palabra-${i}`" in tarjeta and "`palabra-${i}`" in ficha
+    assert "`nombre-${i}`" in tarjeta and "`nombre-${i}`" in ficha
     # La caja se nombra entera: es la tarjeta en un extremo y el panel de la ficha en el otro.
     assert '"ficha-caja": tarjeta,' in tarjeta
     assert '"ficha-caja": $("detalle-contenido"),' in ficha
@@ -41,7 +41,7 @@ def test_la_caja_la_foto_y_los_textos_llevan_el_mismo_nombre_en_los_dos_extremos
     assert cerrar.index("marcarFicha()") < cerrar.index("marcarTarjeta(")
     # Antes de nombrar el otro extremo se quita el anterior: dos iguales anulan la transición.
     for cuerpo in (abrir, cerrar):
-        assert cuerpo.index("quitarNombres();") < cuerpo.index("classList.replace(")
+        assert cuerpo.index("quitarNombres();") < cuerpo.rindex("classList.replace(")
         assert "if (!animado || !tarjeta) return;" in cuerpo  # tarjeta fuera de la vista: solo se desvanece
 
 
@@ -61,25 +61,44 @@ def test_lo_que_solo_esta_en_un_extremo_viaja_con_la_caja_o_con_la_foto(js):
         assert f'"{nombre}": [' in anclas
 
 
-def test_las_palabras_que_no_caben_en_la_tarjeta_viajan_con_el_nombre(js):
-    """Ancladas a la esquina de la caja pisaban el precio y se salían de ella."""
-    colocar = funcion(js, "colocarPalabrasSinPareja")
-    assert "const escala = destino.height / primera.height;" in colocar
-    assert 'ficha.cajas.get("palabra-0")' in colocar and 'tarjeta.cajas.get("palabra-0")' in colocar
-    acompanar = funcion(js, "acompanar")
-    # Se colocan antes de recorrer las piezas: así no caen en el ancla por defecto.
-    assert acompanar.index("colocarPalabrasSinPareja(extremos)") < acompanar.index("for (const nombre of new Set(")
-    # Solo se ven con la ficha casi a su tamaño, y el paso de cambio de línea no las vuelve a mostrar.
-    assert "offset: [0, 0.85, 0.97, 1]" in acompanar and "offset: [0, 0.1, 1]" in acompanar
-    assert "!sinPareja.has(palabra)" in funcion(js, "desviarTextos")
+def test_lo_que_no_cabe_del_nombre_en_la_tarjeta_viaja_con_el_nombre(js):
+    """Anclado a la esquina de la caja pisaba el precio y se salía de ella."""
+    colocar = funcion(js, "colocarSinPareja")
+    assert "const escala = destino.height / primero.height;" in colocar
+    assert colocar.index("soloFicha.add(nombre);") < colocar.index("ANCLAS[nombre]")
+    # Solo se ve con la ficha casi a su tamaño, y el paso de cambio de línea no lo vuelve a mostrar.
+    desviar = funcion(js, "desviarTextos")
+    assert "[[0, 0], [0.85, 0], [0.97, 1], [1, 1]]" in desviar and "[[0, 1], [0.1, 0], [1, 0]]" in desviar
+    assert "!soloFicha.has(trozo)" in desviar
+
+
+def test_todas_las_piezas_se_mueven_por_la_misma_via(js, css):
+    """Unas en el compositor y otras en el hilo principal se separaban: la X salía de la caja."""
+    assert "::view-transition-group(*) { animation-name: none; }" in css
+    mover = funcion(js, "moverPiezas")
+    assert mover.count(".animate(") == 1 and js.count("pseudoElement:") == 1
+    # outline-offset no se puede animar en el compositor y va en todos los cuadros de todas las piezas.
+    assert "const cuadro = { offset: p, outlineOffset: `${p}px` };" in mover
+
+
+def test_los_textos_pasan_por_detras_de_la_foto(css):
+    assert "::view-transition-group(foto-fondo), ::view-transition-group(foto-producto) { z-index: 1; }" in css
+
+
+def test_la_ficha_se_prepara_con_el_primer_catalogo(js):
+    """Tailwind crea los estilos al ver las clases: al abrirla, saldría tarde y a medio maquetar."""
+    cargar = funcion(js, "cargarProductos")
+    assert cargar.index("renderCatalogo();") < cargar.index("prepararFicha();")
+    preparar = funcion(js, "prepararFicha")
+    assert "if (fichaPreparada || productoEnDetalle" in preparar and "productoEnDetalle = null;" in preparar
 
 
 def test_al_terminar_no_quedan_nombres_ni_movimientos(js):
     """Un movimiento sin cancelar se sumaba al de la siguiente transición."""
     terminar = funcion(js, "terminarTransicion")
-    assert "movimiento.cancel();" in terminar and "quitarNombres();" in terminar
-    assert "nombre.textContent = nombre.textContent;" in funcion(js, "quitarNombres")
-    # La respuesta que llega a media animación no quita los nombres ni repinta el nombre en palabras.
+    assert "movimiento.cancel();" in terminar and "quitarNombres();" in terminar and "unirNombres();" in terminar
+    assert "nombre.textContent = nombre.textContent;" in funcion(js, "unirNombres")
+    # La respuesta que llega a media animación no quita los nombres ni repinta el nombre en trozos.
     actualizar = funcion(js, "actualizarDetalle")
     assert 'name === "style" || name === "data-transicion" || name === "data-partido"' in actualizar
     assert '"partido" in actual.dataset ? "textContent" : "innerHTML"' in actualizar
@@ -90,12 +109,9 @@ def test_dura_entre_200_y_300_ms(js, css):
     bloque = css[inicio:css.index("/* Confirmación de la eliminación", inicio)]
     duraciones = [int(ms) for ms in re.findall(r"(\d+)ms", bloque)]
     assert duraciones and all(200 <= ms <= 300 for ms in duraciones)
-    # Lo que añade tienda.js va al mismo paso que lo que mueve el navegador.
-    grupo = bloque[:bloque.index("}")]
-    duracion = re.search(r"const DURACION_MS = (\d+);", js).group(1)
-    curva = re.search(r'const CURVA = "(.+?)";', js).group(1)
-    assert f"animation-duration: {duracion}ms;" in grupo
-    assert f"animation-timing-function: {curva};" in grupo
+    # El navegador tarda algo más de lo nominal: con 280 ms pasaba de 300.
+    nominal = int(re.search(r"const DURACION_MS = (\d+);", js).group(1))
+    assert 200 <= nominal <= 250 and max(duraciones) == nominal
 
 
 def test_sin_soporte_con_menos_movimiento_o_entrada_directa_no_se_anima(js):
