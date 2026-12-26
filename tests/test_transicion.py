@@ -27,12 +27,10 @@ def funcion(js: str, nombre: str) -> str:
     return js[inicio:js.index("\n}\n", inicio)]
 
 
-def test_la_caja_la_foto_y_los_textos_llevan_el_mismo_nombre_en_los_dos_extremos(js):
+def test_la_caja_y_la_foto_llevan_el_mismo_nombre_en_los_dos_extremos(js):
     tarjeta, ficha = funcion(js, "piezasDeTarjeta"), funcion(js, "piezasDeFicha")
-    for nombre in ("ficha-caja", "foto-fondo", "foto-producto", "texto-categoria", "texto-descripcion",
-                   "texto-precio", "texto-stock"):
+    for nombre in ("ficha-caja", "foto-fondo", "foto-producto"):
         assert f'"{nombre}":' in tarjeta and f'"{nombre}":' in ficha
-    assert "`nombre-${i}`" in tarjeta and "`nombre-${i}`" in ficha
     # La caja se nombra entera: es la tarjeta en un extremo y el panel de la ficha en el otro.
     assert '"ficha-caja": tarjeta,' in tarjeta
     assert '"ficha-caja": $("detalle-contenido"),' in ficha
@@ -45,6 +43,38 @@ def test_la_caja_la_foto_y_los_textos_llevan_el_mismo_nombre_en_los_dos_extremos
         assert "if (!animado || !tarjeta) return;" in cuerpo  # tarjeta fuera de la vista: solo se desvanece
 
 
+def test_los_textos_no_viajan_van_dentro_de_la_caja(js, css):
+    """Pieza a pieza se cruzaban entre sí y con los botones: van en la imagen de la caja, que los recorta."""
+    piezas = funcion(js, "piezasDeTarjeta") + funcion(js, "piezasDeFicha")
+    for texto_suelto in (".meta", "h3", ".descripcion-tarjeta", ".precio", ".stock", "data-dato"):
+        assert texto_suelto not in piezas
+    inicio = css.index("::view-transition-image-pair(ficha-caja)")
+    assert "overflow: hidden;" in css[inicio:css.index("}", inicio)]
+    # A lo ancho y con su alto natural: no se estiran.
+    inicio = css.index("::view-transition-old(ficha-caja), ::view-transition-new(ficha-caja) {")
+    contenido = css[inicio:css.index("}", inicio)]
+    assert "width: 100%;" in contenido and "height: auto;" in contenido
+
+
+def test_un_texto_se_va_antes_de_que_llegue_el_otro(js):
+    def lista(nombre):
+        return [v.strip() for v in re.search(rf"const {nombre} = \[(.+)\];", js).group(1).split(",")]
+
+    tarjeta, ficha = lista("OPACIDAD_TARJETA"), lista("OPACIDAD_FICHA")
+    assert len(lista("PASOS")) == len(tarjeta) == len(ficha)
+    assert all("0" in par for par in zip(tarjeta, ficha))  # nunca dobles
+    relevo = lista("PASOS").index("RELEVO")
+    assert tarjeta[relevo] == ficha[relevo] == "0"
+    assert (tarjeta[0], tarjeta[-1], ficha[0], ficha[-1]) == ("1", "0", "0", "1")
+
+
+def test_la_foto_no_tapa_los_textos_de_la_ficha(js):
+    """En línea recta crecía más deprisa que la ficha y, en escritorio, tapaba el borde de los textos."""
+    mover = funcion(js, "moverPiezas")
+    assert "llevarCon(ficha.cajas.get(nombre), cajaFicha, cajaEn(p))" in mover
+    assert "enFicha(nombre, RELEVO), p / RELEVO) : enFicha(nombre, p));" in mover
+
+
 def test_no_se_ve_otra_copia_de_la_tarjeta(js, css):
     """Su sitio queda vacío mientras es la ficha, y vuelve a verse siempre que se cierra."""
     assert ".tarjeta[data-en-ficha] { visibility: hidden; }" in css
@@ -54,35 +84,21 @@ def test_no_se_ve_otra_copia_de_la_tarjeta(js, css):
     assert cerrar.index("soltarTarjeta();") < cerrar.index("if (!animado || !tarjeta) return;")
 
 
-def test_lo_que_solo_esta_en_un_extremo_viaja_con_la_caja_o_con_la_foto(js):
-    inicio = js.index("const ANCLAS = {")
-    anclas = js[inicio:js.index("};", inicio)]
-    for nombre in ("tarjeta-boton", "ficha-anterior", "ficha-siguiente", "ficha-indicador", "ficha-cerrar"):
-        assert f'"{nombre}": [' in anclas
-
-
-def test_lo_que_no_cabe_del_nombre_en_la_tarjeta_viaja_con_el_nombre(js):
-    """Anclado a la esquina de la caja pisaba el precio y se salía de ella."""
-    colocar = funcion(js, "colocarSinPareja")
-    assert "const escala = destino.height / primero.height;" in colocar
-    assert colocar.index("soloFicha.add(nombre);") < colocar.index("ANCLAS[nombre]")
-    # Solo se ve con la ficha casi a su tamaño, y el paso de cambio de línea no lo vuelve a mostrar.
-    desviar = funcion(js, "desviarTextos")
-    assert "[[0, 0], [0.85, 0], [0.97, 1], [1, 1]]" in desviar and "[[0, 1], [0.1, 0], [1, 0]]" in desviar
-    assert "!soloFicha.has(trozo)" in desviar
+def test_los_controles_van_con_su_contenido_por_encima_de_la_foto(js, css):
+    tarjeta, ficha = funcion(js, "piezasDeTarjeta"), funcion(js, "piezasDeFicha")
+    assert '"tarjeta-boton":' in tarjeta
+    for nombre in ("ficha-anterior", "ficha-siguiente", "ficha-indicador", "ficha-cerrar"):
+        assert f'"{nombre}":' in ficha and f"::view-transition-group({nombre})" in css
+    assert "(enUna ? OPACIDAD_TARJETA : OPACIDAD_FICHA)[i]" in funcion(js, "moverPiezas")
 
 
 def test_todas_las_piezas_se_mueven_por_la_misma_via(js, css):
     """Unas en el compositor y otras en el hilo principal se separaban: la X salía de la caja."""
     assert "::view-transition-group(*) { animation-name: none; }" in css
     mover = funcion(js, "moverPiezas")
-    assert mover.count(".animate(") == 1 and js.count("pseudoElement:") == 1
+    assert mover.count(".animate(") == 1 and js.count("pseudoElement,\n") == 1
     # outline-offset no se puede animar en el compositor y va en todos los cuadros de todas las piezas.
-    assert "const cuadro = { offset: p, outlineOffset: `${p}px` };" in mover
-
-
-def test_los_textos_pasan_por_detras_de_la_foto(css):
-    assert "::view-transition-group(foto-fondo), ::view-transition-group(foto-producto) { z-index: 1; }" in css
+    assert "return { offset, outlineOffset: `${offset}px`, ...cuadroEn(p, i, offset === 1) };" in mover
 
 
 def test_la_ficha_se_prepara_con_el_primer_catalogo(js):
@@ -96,12 +112,7 @@ def test_la_ficha_se_prepara_con_el_primer_catalogo(js):
 def test_al_terminar_no_quedan_nombres_ni_movimientos(js):
     """Un movimiento sin cancelar se sumaba al de la siguiente transición."""
     terminar = funcion(js, "terminarTransicion")
-    assert "movimiento.cancel();" in terminar and "quitarNombres();" in terminar and "unirNombres();" in terminar
-    assert "nombre.textContent = nombre.textContent;" in funcion(js, "unirNombres")
-    # La respuesta que llega a media animación no quita los nombres ni repinta el nombre en trozos.
-    actualizar = funcion(js, "actualizarDetalle")
-    assert 'name === "style" || name === "data-transicion" || name === "data-partido"' in actualizar
-    assert '"partido" in actual.dataset ? "textContent" : "innerHTML"' in actualizar
+    assert "movimiento.cancel();" in terminar and "quitarNombres();" in terminar
 
 
 def test_dura_entre_200_y_300_ms(js, css):
@@ -111,7 +122,7 @@ def test_dura_entre_200_y_300_ms(js, css):
     assert duraciones and all(200 <= ms <= 300 for ms in duraciones)
     # El navegador tarda algo más de lo nominal: con 280 ms pasaba de 300.
     nominal = int(re.search(r"const DURACION_MS = (\d+);", js).group(1))
-    assert 200 <= nominal <= 250 and max(duraciones) == nominal
+    assert 200 <= nominal <= 250 and max(duraciones) <= nominal
 
 
 def test_sin_soporte_con_menos_movimiento_o_entrada_directa_no_se_anima(js):

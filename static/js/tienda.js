@@ -341,7 +341,7 @@ const DURACION_MS = 240; // nominal: con el arranque y el último cuadro no pasa
 const CURVA = "cubic-bezier(.2, 0, 0, 1)";
 const LIMITE_TRANSICION_MS = 80; // si el navegador tarda más en empezar, se abre o cierra sin animar
 let transicion = null; // la que está en curso
-let movimientos = []; // uno por pieza (moverPiezas)
+let movimientos = []; // los de moverPiezas
 let cambioPendiente = null; // el cambio de la ficha que aún espera a la transición
 
 function puedeAnimar() {
@@ -364,14 +364,6 @@ function quitarNombres() {
   }
 }
 
-/** Los nombres partidos en trozos vuelven a ser un solo texto. */
-function unirNombres() {
-  for (const nombre of document.querySelectorAll("[data-partido]")) {
-    nombre.textContent = nombre.textContent;
-    delete nombre.dataset.partido;
-  }
-}
-
 /** Aplica el cambio pendiente y salta la animación: lo último que se pidió manda. */
 function terminarTransicion() {
   cambioPendiente?.();
@@ -380,7 +372,6 @@ function terminarTransicion() {
   for (const movimiento of movimientos) movimiento.cancel();
   movimientos = [];
   quitarNombres();
-  unirNombres();
   delete document.documentElement.dataset.ficha;
 }
 
@@ -427,58 +418,15 @@ function bordeEncabezado() {
 }
 
 /**
- * Parte los dos nombres en los mismos trozos: palabras seguidas que van en una sola línea tanto en la
- * tarjeta como en la ficha. Cada trozo viaja por su cuenta y no se ve doble ni se corta distinto.
+ * Lo que viaja con nombre propio; categoría, nombre, descripción, precio, botones y pie van dentro de la
+ * imagen de la caja. Los controles van aparte porque se ven encima de la foto.
  */
-function partirNombres(tarjeta) {
-  const nombres = [tarjeta.querySelector(".nombre-producto"), $("detalle-nombre")];
-  const texto = nombres[0].textContent;
-  const trozos = [];
-  if (nombres[1].textContent === texto) { // el catálogo puede tener un nombre anterior
-    const rango = document.createRange();
-    const lineas = nombres.map((nombre) => nombre.firstChild);
-    let ultima;
-    // También tras guiones y barras, donde el navegador puede cortar.
-    for (const { index, 0: palabra } of texto.matchAll(/[^\s\-‐–—/]+[\-‐–—/]*|[\-‐–—/]+/g)) {
-      const linea = lineas.map((nodo) => {
-        rango.setStart(nodo, index);
-        rango.setEnd(nodo, index + palabra.length);
-        // Si empieza línea sin espacio antes, el rango trae también un rectángulo vacío de la línea anterior.
-        return Math.round([...rango.getClientRects()].find(({ width }) => width)?.top ?? 0);
-      }).join();
-      if (linea === ultima) trozos.at(-1).fin = index + palabra.length;
-      else trozos.push({ inicio: index, fin: index + palabra.length });
-      ultima = linea;
-    }
-  }
-  for (const nombre of nombres) {
-    nombre.dataset.partido = "";
-    if (!trozos.length) continue;
-    let hasta = 0;
-    nombre.innerHTML = trozos.map(({ inicio, fin }) => {
-      const antes = texto.slice(hasta, inicio);
-      hasta = fin;
-      return `${escaparHTML(antes)}<span>${escaparHTML(texto.slice(inicio, fin))}</span>`;
-    }).join("") + escaparHTML(texto.slice(hasta));
-  }
-}
-
-/** Lo que viaja, por el nombre que comparten la tarjeta y la ficha. La caja va debajo de lo demás. */
 function piezasDeTarjeta(tarjeta) {
   const pieza = (selector) => tarjeta.querySelector(selector);
-  const titulo = pieza("h3");
-  const trozos = [...pieza(".nombre-producto").children];
-  const fin = titulo.getBoundingClientRect().bottom - 2; // lo que sigue lo oculta el line-clamp
   return {
     "ficha-caja": tarjeta,
     "foto-fondo": pieza(".imagen-producto"),
     "foto-producto": pieza(".imagen-producto :is(img, svg)"),
-    "texto-categoria": pieza(".meta"),
-    "texto-descripcion": pieza(".descripcion-tarjeta"),
-    "texto-precio": pieza(".precio"),
-    "texto-stock": pieza(".stock"),
-    ...Object.fromEntries(trozos.map((trozo, i) =>
-      [`nombre-${i}`, trozo.getBoundingClientRect().top < fin ? trozo : null])),
     "tarjeta-boton": pieza("[data-agregar]"),
   };
 }
@@ -489,11 +437,6 @@ function piezasDeFicha() {
     "ficha-caja": $("detalle-contenido"),
     "foto-fondo": $("galeria-foto"),
     "foto-producto": pieza("#galeria-foto > :last-child :is(img, svg)"),
-    "texto-categoria": pieza('[data-dato="categoria"]'),
-    "texto-descripcion": pieza('[data-dato="descripcion"]'),
-    "texto-precio": pieza('[data-dato="precio"]'),
-    "texto-stock": pieza('[data-dato="stock"]'),
-    ...Object.fromEntries([...$("detalle-nombre").children].map((trozo, i) => [`nombre-${i}`, trozo])),
     "ficha-anterior": pieza('[data-galeria="-1"]'),
     "ficha-siguiente": pieza('[data-galeria="1"]'),
     "ficha-indicador": $("galeria-indicador"),
@@ -501,19 +444,14 @@ function piezasDeFicha() {
   };
 }
 
-/** Nombra las piezas y devuelve dónde está cada una y qué parte de la caja se ve, entre `techo` y `piso`. */
+/** Nombra las piezas y devuelve dónde está cada una y desde qué altura se ve la caja (`techo`). */
 function marcarPiezas(piezas, techo = -Infinity) {
-  const visibles = Object.entries(piezas).filter(([, elemento]) => {
-    const tramos = [...(elemento?.getClientRects() ?? [])];
-    return tramos.length && tramos.every(({ top }) => top === tramos[0].top); // en dos líneas no se puede animar
-  });
+  const visibles = Object.entries(piezas).filter(([, elemento]) => elemento?.getClientRects().length);
   const cajas = new Map(visibles.map(([nombre, elemento]) => [nombre, elemento.getBoundingClientRect()]));
   for (const [nombre, elemento] of visibles) nombrar(elemento, nombre);
-  const caja = cajas.get("ficha-caja");
   return {
     cajas,
-    techo: Math.max(techo, caja.top),
-    piso: caja.bottom,
+    techo: Math.max(techo, cajas.get("ficha-caja").top),
     esquinas: parseFloat(getComputedStyle(piezas["ficha-caja"]).borderTopLeftRadius),
   };
 }
@@ -526,166 +464,97 @@ function marcarFicha() {
   return marcarPiezas(piezasDeFicha());
 }
 
-// Lo que solo está en un extremo se mueve pegado a un punto (0 a 1, de izquierda a derecha y de arriba
-// abajo) de algo que sí viaja: así no sale de la caja.
-const ANCLAS = {
-  "tarjeta-boton": ["foto-fondo", 1, 1],
-  "ficha-anterior": ["foto-fondo", 0, 0.5],
-  "ficha-siguiente": ["foto-fondo", 1, 0.5],
-  "ficha-indicador": ["foto-fondo", 0.5, 1],
-  "ficha-cerrar": ["ficha-caja", 1, 0],
-};
+// Tramos del recorrido, de 0 (la tarjeta) a 1 (la ficha). En RELEVO no se ve ningún texto: antes se van
+// los de la tarjeta y después llegan los de la ficha.
+const RELEVO = 0.6;
+const PASOS = [0, 0.1, RELEVO, 0.9, 1];
+const OPACIDAD_TARJETA = [1, 1, 0, 0, 0];
+const OPACIDAD_FICHA = [0, 0, 0, 1, 1];
 
-/** Valor en `p` (0 a 1) de una línea quebrada [[p, valor], …]; en un salto, `despues` elige el lado. */
-function valorEn(linea, p, despues = false) {
-  let i = linea.findIndex(([q]) => q >= p);
-  if (despues) while (linea[i + 1]?.[0] === p) i++;
-  const [q1, v1] = linea[i];
-  if (q1 === p || !i) return v1;
-  const [q0, v0] = linea[i - 1];
-  return v0 + (v1 - v0) * (p - q0) / (q1 - q0);
+/** `caja`, que está dentro de `marco`, cuando `marco` se mueve y se escala hasta ocupar el ancho de `nuevo`. */
+function llevarCon(caja, marco, nuevo) {
+  const escala = nuevo.width / marco.width;
+  return {
+    left: nuevo.left + (caja.left - marco.left) * escala,
+    top: nuevo.top + (caja.top - marco.top) * escala,
+    width: caja.width * escala,
+    height: caja.height * escala,
+  };
 }
 
-const LADOS = ["left", "top", "width", "height"];
-
 /**
- * Mueve todas las piezas. Cada una lleva una sola animación, y todas van por el hilo principal: si unas
- * fueran por el compositor, en un equipo cargado se separarían de la caja (la X llegaba a salirse).
+ * Mueve la caja, la foto y los controles, y cambia un contenido por el otro. El de la ficha crece con la
+ * caja; el de la tarjeta, con la foto. Mientras se ve el de la ficha, la foto ocupa justo su hueco en él:
+ * si fuera en línea recta, en escritorio taparía el borde de los textos.
  */
 function moverPiezas(desde, hasta) {
-  const extremos = [desde, hasta];
-  const [tarjeta, ficha] = fichaAbierta ? extremos : [hasta, desde];
-  const nombres = [...new Set([...desde.cajas.keys(), ...hasta.cajas.keys()])];
-  const propias = new Map(nombres.map((nombre) => [nombre, hasta.cajas.get(nombre) ?? desde.cajas.get(nombre)]));
-  const soloFicha = colocarSinPareja(nombres, tarjeta, ficha);
-  const desvios = desviarTextos(nombres, tarjeta, ficha, soloFicha);
-  for (const nombre of nombres) {
-    const cajas = extremos.map((e) => e.cajas.get(nombre));
-    const { x = [], y = [], opacidad } = desvios.get(nombre) ?? {};
-    const lineas = [...x, ...y, ...(opacidad ? [opacidad] : [])];
-    const tapada = cajas.some((caja, i) => caja.top < extremos[i].techo - 0.5 || caja.top + caja.height > extremos[i].piso + 0.5);
-    const propia = propias.get(nombre);
-    const cuadros = [];
-    for (const p of [...new Set([0, 1, ...lineas.flat().map(([q]) => q)])].sort((q, r) => q - r)) {
-      const salta = lineas.some((linea) => linea.filter(([q]) => q === p).length > 1);
-      for (const despues of salta ? [false, true] : [false]) {
-        const entre = (inicio, fin) => inicio + (fin - inicio) * p;
-        const [left, top, width, height] = LADOS.map((lado) => entre(cajas[0][lado], cajas[1][lado]));
-        const dx = left - propia.left + x.reduce((suma, linea) => suma + valorEn(linea, p, despues), 0);
-        const dy = top - propia.top + y.reduce((suma, linea) => suma + valorEn(linea, p, despues), 0);
-        // outline-offset no se ve: es lo que obliga a que esta animación vaya por el hilo principal.
-        const cuadro = { offset: p, outlineOffset: `${p}px` };
-        // Sin último cuadro si termina en su sitio: así sigue a lo que cambie entretanto (un precio nuevo).
-        if (p < 1 || propia !== cajas[1]) {
-          cuadro.translate = `${dx}px ${dy}px`;
-          if (cajas[0].width !== cajas[1].width || cajas[0].height !== cajas[1].height) {
-            Object.assign(cuadro, { width: `${width}px`, height: `${height}px` });
-          }
-        }
-        if (opacidad) cuadro.opacity = valorEn(opacidad, p, despues);
-        if (tapada) {
-          const arriba = entre(desde.techo, hasta.techo) - propia.top - dy;
-          const abajo = propia.top + dy + height - entre(desde.piso, hasta.piso);
-          cuadro.clipPath = `inset(${arriba}px -40px ${abajo - (nombre === "ficha-caja" ? 40 : 0)}px)`; // 40: la sombra
-        }
-        if (nombre === "ficha-caja") cuadro.borderRadius = `${entre(desde.esquinas, hasta.esquinas)}px`;
-        cuadros.push(cuadro);
-      }
-    }
-    // Se cancela al terminar, o contaría en la siguiente transición.
-    movimientos.push(document.documentElement.animate(cuadros, {
-      duration: DURACION_MS, easing: CURVA, fill: "both", pseudoElement: `::view-transition-group(${nombre})`,
-    }));
-  }
-}
+  const [tarjeta, ficha] = fichaAbierta ? [desde, hasta] : [hasta, desde];
+  const entre = (inicio, fin, p) => inicio + (fin - inicio) * p;
+  const mezclar = (a, b, p) => Object.fromEntries(
+    ["left", "top", "width", "height"].map((lado) => [lado, entre(a[lado], b[lado], p)]));
+  const [cajaTarjeta, cajaFicha] = [tarjeta, ficha].map((e) => e.cajas.get("ficha-caja"));
+  // En el relevo la caja es al menos tan alta como el contenido de la tarjeta, o le cortaría el último renglón.
+  let altoRelevo = 0;
+  const cajaEn = (p) => {
+    const recta = mezclar(cajaTarjeta, cajaFicha, p);
+    const holgura = Math.max(0, altoRelevo - entre(cajaTarjeta.height, cajaFicha.height, RELEVO));
+    return { ...recta, height: recta.height + holgura * (p < RELEVO ? p / RELEVO : (1 - p) / (1 - RELEVO)) };
+  };
+  const enFicha = (nombre, p) => llevarCon(ficha.cajas.get(nombre), cajaFicha, cajaEn(p));
+  const viajeEn = (nombre, p) => (p < RELEVO
+    ? mezclar(tarjeta.cajas.get(nombre), enFicha(nombre, RELEVO), p / RELEVO) : enFicha(nombre, p));
+  const enTarjeta = (nombre, p) => llevarCon(tarjeta.cajas.get(nombre), tarjeta.cajas.get("foto-fondo"), viajeEn("foto-fondo", p));
+  const relevo = enTarjeta("ficha-caja", RELEVO);
+  altoRelevo = relevo.top + relevo.height - cajaEn(RELEVO).top;
 
-/**
- * Da sitio en el otro extremo a lo que solo está en uno. Los trozos del nombre que la tarjeta no muestra,
- * porque no caben en sus dos líneas, van respecto al primero y a la escala de su letra. Los devuelve.
- */
-function colocarSinPareja(nombres, tarjeta, ficha) {
-  const soloFicha = new Set();
-  const [primero, destino] = [ficha.cajas.get("nombre-0"), tarjeta.cajas.get("nombre-0")];
-  for (const nombre of nombres) {
-    if (tarjeta.cajas.has(nombre) && ficha.cajas.has(nombre)) continue;
-    const [con, sin] = tarjeta.cajas.has(nombre) ? [tarjeta, ficha] : [ficha, tarjeta];
-    const { left, top, width, height } = con.cajas.get(nombre);
-    if (nombre.startsWith("nombre-") && con === ficha && primero && destino) {
-      const escala = destino.height / primero.height;
-      tarjeta.cajas.set(nombre, {
-        left: destino.left + (left - primero.left) * escala,
-        top: destino.top + (top - primero.top) * escala,
-        width: width * escala,
-        height: height * escala,
-      });
-      soloFicha.add(nombre);
-      continue;
-    }
-    const [ancla, x, y] = ANCLAS[nombre] ?? ["ficha-caja", 0, 0];
-    const [desde, hasta] = [con, sin].map((e) => {
-      const caja = e.cajas.get(ancla) ?? e.cajas.get("ficha-caja");
-      // La X va en la esquina que se ve, aunque el encabezado tape la de la tarjeta.
-      return [caja.left + x * caja.width, Math.max(caja.top + y * caja.height, nombre === "ficha-cerrar" ? e.techo : -Infinity)];
+  const animar = (pseudoElement, cuadroEn) => {
+    const cuadros = PASOS.map((p, i) => {
+      const offset = fichaAbierta ? p : 1 - p;
+      // outline-offset no se ve: obliga a que todo vaya por el hilo principal. Si unas piezas fueran por
+      // el compositor, en un equipo cargado se separarían de la caja.
+      return { offset, outlineOffset: `${offset}px`, ...cuadroEn(p, i, offset === 1) };
     });
-    sin.cajas.set(nombre, { left: left + hasta[0] - desde[0], top: top + hasta[1] - desde[1], width, height });
-  }
-  return soloFicha;
-}
+    // Se cancela al terminar, o contaría en la siguiente transición.
+    movimientos.push(document.documentElement.animate(fichaAbierta ? cuadros : cuadros.reverse(), {
+      duration: DURACION_MS, easing: CURVA, fill: "both", pseudoElement,
+    }));
+  };
 
-/** Desvíos de la línea recta para que los textos no se crucen entre sí ni con la foto: { x, y, opacidad }. */
-function desviarTextos(nombres, tarjeta, ficha, soloFicha) {
-  const desvios = new Map();
-  const [desde, hasta] = fichaAbierta ? [tarjeta, ficha] : [ficha, tarjeta];
-  const trozos = nombres.filter((nombre) => nombre.startsWith("nombre-") && tarjeta.cajas.has("nombre-0"));
-  for (const nombre of soloFicha) {
-    // Solo se ven con la ficha casi a su tamaño: antes no caben.
-    desvios.set(nombre, { x: [], y: [], opacidad: fichaAbierta ? [[0, 0], [0.85, 0], [0.97, 1], [1, 1]] : [[0, 1], [0.1, 0], [1, 0]] });
+  for (const nombre of new Set([...desde.cajas.keys(), ...hasta.cajas.keys()])) {
+    const [enUna, enOtra] = [tarjeta, ficha].map((e) => e.cajas.has(nombre));
+    const propia = hasta.cajas.get(nombre) ?? desde.cajas.get(nombre);
+    const sitioEn = nombre === "ficha-caja" ? cajaEn : (p) => (enUna && enOtra ? viajeEn : enUna ? enTarjeta : enFicha)(nombre, p);
+    // Si el encabezado tapa parte de la caja, se recorta todo lo que lleva: la X no sale por encima de ella.
+    const tapada = tarjeta.techo > cajaTarjeta.top + 0.5 || [desde, hasta].some(({ cajas, techo }) =>
+      cajas.get(nombre)?.top < techo - 0.5 || cajas.get(nombre)?.bottom > cajas.get("ficha-caja").bottom + 0.5);
+    animar(`::view-transition-group(${nombre})`, (p, i, ultimo) => {
+      const { left, top, width, height } = sitioEn(p);
+      const cuadro = {};
+      // Sin último cuadro si termina en su sitio: así sigue a lo que cambie entretanto (un precio nuevo).
+      if (!ultimo || !hasta.cajas.has(nombre)) {
+        Object.assign(cuadro, {
+          translate: `${left - propia.left}px ${top - propia.top}px`, width: `${width}px`, height: `${height}px`,
+        });
+      }
+      if (enUna !== enOtra) cuadro.opacity = (enUna ? OPACIDAD_TARJETA : OPACIDAD_FICHA)[i];
+      if (tapada) {
+        const arriba = entre(tarjeta.techo, ficha.techo, p) - top;
+        const caja = cajaEn(p);
+        const abajo = top + height - caja.top - caja.height;
+        cuadro.clipPath = `inset(${arriba}px -40px ${abajo - (nombre === "ficha-caja" ? 40 : 0)}px)`; // 40: la sombra
+      }
+      if (nombre === "ficha-caja") cuadro.borderRadius = `${entre(tarjeta.esquinas, ficha.esquinas, p)}px`;
+      return cuadro;
+    });
   }
 
-  // Desde el primer trozo que cambia de línea, se cruzarían: se van de su sitio y aparecen en el otro.
-  let cambia = false;
-  const salto = 0.45;
-  for (const nombre of trozos.slice(1).filter((trozo) => !soloFicha.has(trozo))) {
-    const cajas = [desde, hasta].map((e) => e.cajas.get(nombre));
-    const altos = cajas.map(({ height }) => height);
-    // Distancia al primer trozo, en cada extremo.
-    const [x, y] = ["left", "top"].map((lado) => [desde, hasta].map((e, i) => cajas[i][lado] - e.cajas.get("nombre-0")[lado]));
-    cambia ||= Math.abs(y[1] - y[0]) > altos[0] / 2;
-    if (!cambia) continue;
-    // Conserva la distancia del extremo en que está, a la escala que la letra tiene en ese momento.
-    const enSalto = ([antes, despues]) => antes * (1 - salto) + despues * salto;
-    const linea = (d) => [[0, 0], ...[0, 1].map((i) => [salto, d[i] * enSalto(altos) / altos[i] - enSalto(d)]), [1, 0]];
-    desvios.set(nombre, { x: [linea(x)], y: [linea(y)], opacidad: [[0, 1], [0.3, 0], [0.6, 0], [0.9, 1], [1, 1]] });
-  }
-
-  // Con la foto a la izquierda (escritorio), los textos salen de debajo de ella antes de subir.
-  const textos = [...trozos, ...nombres.filter((nombre) => nombre.startsWith("texto-"))];
-  const [foto, categoria, stock] = ["foto-fondo", "texto-categoria", "texto-stock"].map((nombre) => ficha.cajas.get(nombre));
-  if (!foto || !categoria || !stock || !trozos.length || categoria.left < foto.left + foto.width) return desvios;
-  const en = (nombre, lado, p) => tarjeta.cajas.get(nombre)[lado] * (1 - p) + ficha.cajas.get(nombre)[lado] * p;
-  const borde = (nombre, lado, tamano, p) => en(nombre, lado, p) + en(nombre, tamano, p);
-  // Un trozo puede estar en el sitio que tiene en la tarjeta o en el de la ficha: cuenta el más ancho.
-  const finTrozo = (nombre, p) => en("nombre-0", "left", p) + en(nombre, "width", p) + Math.max(...[tarjeta, ficha].map(({ cajas }) =>
-    (cajas.get(nombre).left - cajas.get("nombre-0").left) * en(nombre, "height", p) / cajas.get(nombre).height));
-  // Suben cuando ya caben a la derecha de la foto; con un nombre largo, algo más tarde.
-  let p;
-  let x;
-  for (p of [0.6, 0.7, 0.8]) {
-    const visibles = trozos.filter((trozo) => !soloFicha.has(trozo));
-    const derecha = Math.max(...visibles.map((trozo) => finTrozo(trozo, p)),
-      ...["texto-categoria", "texto-precio", "texto-stock"].filter((n) => textos.includes(n)).map((n) => borde(n, "left", "width", p)));
-    const falta = borde("foto-fondo", "left", "width", p) + 12 - en("texto-categoria", "left", p);
-    x = Math.min(falta, borde("ficha-caja", "left", "width", p) - 12 - derecha);
-    if (x >= falta - 60) break;
-  }
-  const y = Math.min(borde("foto-fondo", "top", "height", p) + 12 - en("texto-categoria", "top", p),
-    borde("ficha-caja", "top", "height", p) - 12 - borde("texto-stock", "top", "height", p));
-  const rodeo = (maximo) => [[0, 0], [fichaAbierta ? p : 1 - p, Math.max(0, maximo)], [1, 0]];
-  for (const nombre of textos) {
-    const { x: lineasX = [], y: lineasY = [], opacidad } = desvios.get(nombre) ?? {};
-    desvios.set(nombre, { x: [...lineasX, rodeo(x)], y: [...lineasY, rodeo(y)], opacidad });
-  }
-  return desvios;
+  const [deTarjeta, deFicha] = fichaAbierta ? ["old", "new"] : ["new", "old"];
+  animar(`::view-transition-${deFicha}(ficha-caja)`, (p, i) => ({ opacity: OPACIDAD_FICHA[i] }));
+  animar(`::view-transition-${deTarjeta}(ficha-caja)`, (p, i) => {
+    const caja = cajaEn(p);
+    const { left, top, width } = enTarjeta("ficha-caja", p);
+    return { opacity: OPACIDAD_TARJETA[i], translate: `${left - caja.left}px ${top - caja.top}px`, width: `${width}px` };
+  });
 }
 
 /** Mientras la ficha está abierta, el sitio de su tarjeta queda vacío: la tarjeta es la ficha (RF-30 CA1). */
@@ -703,10 +572,9 @@ function mostrarDetalle(animar) {
   conTransicion(animar, () => {
     tarjeta = tarjetaALaVista(id);
     if (!tarjeta) return;
-    // Maquetada ya, sin verse: hace falta para partir el nombre, y su foto se va preparando.
+    // Maquetada ya, sin verse: su foto se va preparando.
     $("detalle").style.visibility = "hidden";
     $("detalle").classList.replace("hidden", "flex");
-    partirNombres(tarjeta);
     desde = marcarTarjeta(tarjeta);
   }, (animado) => {
     quitarNombres();
@@ -738,14 +606,9 @@ function actualizarDetalle(producto) {
   renderDetalle(borrador);
   for (const actual of $("detalle-contenido").querySelectorAll("[data-dato]")) {
     const nuevo = borrador.querySelector(`[data-dato="${actual.dataset.dato}"]`);
-    for (const { name } of [...actual.attributes]) {
-      if (name === "style" || name === "data-transicion" || name === "data-partido") continue; // en plena transición
-      if (!nuevo.hasAttribute(name)) actual.removeAttribute(name);
-    }
+    for (const { name } of [...actual.attributes]) if (!nuevo.hasAttribute(name)) actual.removeAttribute(name);
     for (const { name, value } of nuevo.attributes) actual.setAttribute(name, value);
-    // Repintar el nombre partido en trozos cortaría la animación: solo si cambió.
-    const igual = "partido" in actual.dataset ? "textContent" : "innerHTML";
-    if (actual[igual] !== nuevo[igual]) actual.innerHTML = nuevo.innerHTML;
+    if (actual.innerHTML !== nuevo.innerHTML) actual.innerHTML = nuevo.innerHTML;
   }
 
   // Fundido, como con las flechas: la foto anterior sigue hasta que la nueva haya cargado.
@@ -822,7 +685,6 @@ function ocultarDetalle(animar = true) {
     tarjeta = tarjetaALaVista(id);
     if (!tarjeta) return;
     tarjeta.dataset.enFicha = ""; // si se entró directo, aún se ve detrás de la ficha
-    partirNombres(tarjeta);
     desde = marcarFicha();
   }, (animado) => {
     quitarNombres();
