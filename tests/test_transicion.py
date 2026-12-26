@@ -56,15 +56,18 @@ def test_los_textos_no_viajan_van_dentro_de_la_caja(js, css):
     assert "width: 100%;" in contenido and "height: auto;" in contenido
 
 
-def test_un_texto_se_va_antes_de_que_llegue_el_otro(js):
+def test_un_contenido_deja_su_sitio_al_otro_sin_verse_los_dos_ni_quedar_vacia(js):
     def lista(nombre):
         return [v.strip() for v in re.search(rf"const {nombre} = \[(.+)\];", js).group(1).split(",")]
 
     tarjeta, ficha = lista("OPACIDAD_TARJETA"), lista("OPACIDAD_FICHA")
     assert len(lista("PASOS")) == len(tarjeta) == len(ficha)
     assert all("0" in par for par in zip(tarjeta, ficha))  # nunca dobles
+    # Tampoco queda la caja solo con la foto: el cambio es de golpe y a media opacidad.
     relevo = lista("PASOS").index("RELEVO")
-    assert tarjeta[relevo] == ficha[relevo] == "0"
+    assert lista("PASOS")[relevo + 1] == "RELEVO"
+    assert (ficha[relevo], tarjeta[relevo + 1]) == ("0", "0")
+    assert tarjeta[relevo] == ficha[relevo + 1] and 0.3 <= float(tarjeta[relevo]) <= 0.5
     assert (tarjeta[0], tarjeta[-1], ficha[0], ficha[-1]) == ("1", "0", "0", "1")
 
 
@@ -94,11 +97,19 @@ def test_los_controles_van_con_su_contenido_por_encima_de_la_foto(js, css):
 
 def test_todas_las_piezas_se_mueven_por_la_misma_via(js, css):
     """Unas en el compositor y otras en el hilo principal se separaban: la X salía de la caja."""
-    assert "::view-transition-group(*) { animation-name: none; }" in css
     mover = funcion(js, "moverPiezas")
-    assert mover.count(".animate(") == 1 and js.count("pseudoElement,\n") == 1
+    assert mover.count("new KeyframeEffect(") == 1 and js.count("pseudoElement,\n") == 1
     # outline-offset no se puede animar en el compositor y va en todos los cuadros de todas las piezas.
     assert "return { offset, outlineOffset: `${offset}px`, ...cuadroEn(p, i, offset === 1) };" in mover
+
+
+def test_cada_cuadro_cuesta_poco(js, css):
+    """Con la CPU frenada, animate() recalculaba los estilos por cada pieza y las imágenes heredaban de su grupo."""
+    mover = funcion(js, "moverPiezas")
+    assert ".animate(" not in mover
+    assert mover.index("new Animation(efecto)") < mover.index("movimiento.play()")
+    assert ("::view-transition-group(*), ::view-transition-image-pair(*), ::view-transition-old(*), "
+            "::view-transition-new(*) { animation: none; }") in css
 
 
 def test_la_ficha_se_prepara_con_el_primer_catalogo(js):

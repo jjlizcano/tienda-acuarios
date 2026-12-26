@@ -138,7 +138,9 @@ function abrirCarrito(abrir) {
     también body rompería el encabezado sticky. */
 function actualizarBloqueoFondo() {
   const carritoAbierto = !$("carrito").classList.contains("translate-x-full");
-  document.documentElement.classList.toggle("overflow-hidden", carritoAbierto || detalleAbierto());
+  // Sin clase de Tailwind: al verla por primera vez rehace sus estilos y recalcula toda la página, justo
+  // cuando se abre la primera ficha.
+  document.documentElement.style.overflow = carritoAbierto || detalleAbierto() ? "hidden" : "";
 }
 
 // ---------- Catálogo ----------
@@ -337,7 +339,7 @@ function detalleAbierto() {
 
 // ---------- Transición de la tarjeta a la ficha (RF-30) ----------
 
-const DURACION_MS = 240; // nominal: con el arranque y el último cuadro no pasa de 300
+const DURACION_MS = 220; // nominal: con el arranque y el último cuadro no pasa de 300
 const CURVA = "cubic-bezier(.2, 0, 0, 1)";
 const LIMITE_TRANSICION_MS = 80; // si el navegador tarda más en empezar, se abre o cierra sin animar
 let transicion = null; // la que está en curso
@@ -464,12 +466,12 @@ function marcarFicha() {
   return marcarPiezas(piezasDeFicha());
 }
 
-// Tramos del recorrido, de 0 (la tarjeta) a 1 (la ficha). En RELEVO no se ve ningún texto: antes se van
-// los de la tarjeta y después llegan los de la ficha.
+// Tramos del recorrido, de 0 (la tarjeta) a 1 (la ficha). En RELEVO, dos veces, un contenido deja su sitio
+// al otro de golpe y a media opacidad: nunca se ven los dos ni la caja se queda solo con la foto.
 const RELEVO = 0.6;
-const PASOS = [0, 0.1, RELEVO, 0.9, 1];
-const OPACIDAD_TARJETA = [1, 1, 0, 0, 0];
-const OPACIDAD_FICHA = [0, 0, 0, 1, 1];
+const PASOS = [0, 0.1, RELEVO, RELEVO, 0.9, 1];
+const OPACIDAD_TARJETA = [1, 1, 0.35, 0, 0, 0];
+const OPACIDAD_FICHA = [0, 0, 0, 0.35, 1, 1];
 
 /** `caja`, que está dentro de `marco`, cuando `marco` se mueve y se escala hasta ocupar el ancho de `nuevo`. */
 function llevarCon(caja, marco, nuevo) {
@@ -507,15 +509,16 @@ function moverPiezas(desde, hasta) {
   const relevo = enTarjeta("ficha-caja", RELEVO);
   altoRelevo = relevo.top + relevo.height - cajaEn(RELEVO).top;
 
+  const efectos = [];
   const animar = (pseudoElement, cuadroEn) => {
     const cuadros = PASOS.map((p, i) => {
       const offset = fichaAbierta ? p : 1 - p;
-      // outline-offset no se ve: obliga a que todo vaya por el hilo principal. Si unas piezas fueran por
-      // el compositor, en un equipo cargado se separarían de la caja.
+      // outline-offset no se ve: obliga a que todo vaya por el hilo principal (tiene que cambiar de verdad, o
+      // el navegador lo ignora). Con unas piezas en el compositor, en un equipo cargado se separarían de la
+      // caja y los dos contenidos se verían a la vez.
       return { offset, outlineOffset: `${offset}px`, ...cuadroEn(p, i, offset === 1) };
     });
-    // Se cancela al terminar, o contaría en la siguiente transición.
-    movimientos.push(document.documentElement.animate(fichaAbierta ? cuadros : cuadros.reverse(), {
+    efectos.push(new KeyframeEffect(document.documentElement, fichaAbierta ? cuadros : cuadros.reverse(), {
       duration: DURACION_MS, easing: CURVA, fill: "both", pseudoElement,
     }));
   };
@@ -555,6 +558,11 @@ function moverPiezas(desde, hasta) {
     const { left, top, width } = enTarjeta("ficha-caja", p);
     return { opacity: OPACIDAD_TARJETA[i], translate: `${left - caja.left}px ${top - caja.top}px`, width: `${width}px` };
   });
+
+  // Empiezan todas al final: con animate(), cada una recalculaba los estilos que había tocado la anterior.
+  // Se cancelan al terminar, o contarían en la siguiente transición.
+  movimientos = efectos.map((efecto) => new Animation(efecto));
+  for (const movimiento of movimientos) movimiento.play();
 }
 
 /** Mientras la ficha está abierta, el sitio de su tarjeta queda vacío: la tarjeta es la ficha (RF-30 CA1). */
@@ -572,14 +580,10 @@ function mostrarDetalle(animar) {
   conTransicion(animar, () => {
     tarjeta = tarjetaALaVista(id);
     if (!tarjeta) return;
-    // Maquetada ya, sin verse: su foto se va preparando.
-    $("detalle").style.visibility = "hidden";
-    $("detalle").classList.replace("hidden", "flex");
     desde = marcarTarjeta(tarjeta);
   }, (animado) => {
     quitarNombres();
     soltarTarjeta();
-    $("detalle").style.visibility = "";
     $("detalle").classList.replace("hidden", "flex");
     actualizarBloqueoFondo();
     $("detalle-contenido").scrollTop = 0; // la X es sticky: enfocarla ya no devuelve el panel arriba

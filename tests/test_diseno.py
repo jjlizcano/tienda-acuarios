@@ -354,7 +354,9 @@ def test_rf21_detalle_en_pantallas_bajas(client):
     # Un único bloqueo del fondo, en <html>, para el carrito y el detalle.
     assert "function actualizarBloqueoFondo" in tienda
     assert tienda.count("actualizarBloqueoFondo();") == 3
-    assert 'document.documentElement.classList.toggle("overflow-hidden"' in tienda
+    # Con estilo propio y no con una clase de Tailwind, que rehacía sus estilos en la primera apertura (RF-30).
+    assert 'document.documentElement.style.overflow = carritoAbierto || detalleAbierto() ? "hidden" : "";' in tienda
+    assert '"overflow-hidden"' not in tienda
     assert "document.body.classList" not in tienda
     # Cada apertura empieza arriba (sin esto, el panel conserva el desplazamiento anterior).
     assert '$("detalle-contenido").scrollTop = 0;' in tienda

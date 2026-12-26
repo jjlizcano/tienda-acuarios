@@ -460,8 +460,11 @@
   /* De la tarjeta a la ficha (RF-30): la tarjeta (ficha-caja) crece hasta ser la ficha y su foto va de un
      sitio al otro; los textos y botones de una se desvanecen y los de la otra aparecen ya en su sitio.
      Mientras dura, la página no recibe clics: máximo 300 ms. */
-  ::view-transition-group(*) { animation-name: none; } /* el movimiento lo pone moverPiezas */
-  ::view-transition-old(*), ::view-transition-new(*) { animation-duration: 200ms; }
+  /* El movimiento lo pone moverPiezas; solo se funde el fondo. "none" entero, y no solo el nombre: sin
+     lo que cada imagen hereda de su grupo, cada cuadro cuesta la mitad de calcular. La foto es la misma en
+     los dos extremos: la nueva va encima de la anterior. */
+  ::view-transition-group(*), ::view-transition-image-pair(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none; }
+  ::view-transition-old(root), ::view-transition-new(root) { animation: revert; animation-duration: 200ms; animation-fill-mode: both; }
   ::view-transition-group(foto-fondo), ::view-transition-group(foto-producto) { z-index: 1; }
   ::view-transition-group(tarjeta-boton), ::view-transition-group(ficha-anterior), ::view-transition-group(ficha-siguiente),
   ::view-transition-group(ficha-indicador), ::view-transition-group(ficha-cerrar), ::view-transition-group(aviso) { z-index: 2; }
@@ -481,7 +484,6 @@
     width: 100%;
     height: auto;
     clip-path: inset(2px round var(--radio-lg)); /* sin su borde ni su sombra, que se verían dentro de la caja */
-    animation-name: none;
   }
 
   [data-ficha] #toast:not(.opacity-0) { view-transition-name: aviso; }
