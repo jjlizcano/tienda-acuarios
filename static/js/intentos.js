@@ -8,6 +8,9 @@ const intentos = (() => {
   let hidratando = true, consentimiento = 0;
   const politica = document.documentElement.dataset.politica;
   const esperando = new Set();
+  const maxEspera = 2147483; // Segundos, con margen para los 100 ms del temporizador.
+  let repintado, verificando = false;
+  const errorProtocolo = "No se pudo verificar el protocolo de pedidos.";
   const uuid = () => crypto.randomUUID();
   const mismo = (a, b) => a && b && a.clave === b.clave && a.generacion === b.generacion;
   const buscar = (s, i) => mismo(s.activa, i) ? s.activa : s.guardadas.find(g => mismo(g, i));
@@ -35,12 +38,29 @@ const intentos = (() => {
   }
 
   function importar() {
-    const lineas = {};
-    for (const { id, cantidad } of Object.values(JSON.parse(localStorage.getItem(CLAVE_CARRITO) || "{}"))) {
-      if (!Number.isSafeInteger(id) || id <= 0 || !Number.isSafeInteger(cantidad) || cantidad <= 0) throw Error();
-      lineas[id] = cantidad;
+    const inicial = { revision: 0, lineas: {}, activa: null, guardadas: [], importada: false };
+    let texto;
+    try {
+      texto = localStorage.getItem(CLAVE_CARRITO);
+    } catch (error) {
+      if (error.name !== "SecurityError") throw error;
+      aviso = "El navegador bloqueó el acceso al carrito anterior. Revisa tu nueva cesta antes de enviar.";
+      return inicial;
     }
-    return { revision: 0, lineas, activa: null, guardadas: [], importada: true };
+    try {
+      const anterior = JSON.parse(texto ?? "{}");
+      if (!anterior || typeof anterior !== "object" || Array.isArray(anterior)) throw Error();
+      const lineas = {};
+      for (const [clave, { id, cantidad }] of Object.entries(anterior)) {
+        if (!Number.isSafeInteger(id) || id <= 0 || String(id) !== clave ||
+            !Number.isSafeInteger(cantidad) || cantidad <= 0) throw Error();
+        lineas[id] = cantidad;
+      }
+      return { ...inicial, lineas, importada: true };
+    } catch {
+      aviso = "El carrito anterior contiene datos dañados. Revisa tu nueva cesta antes de enviar.";
+      return inicial;
+    }
   }
 
   // El callback es síncrono. No publicar ni hacer peticiones hasta complete.
@@ -52,10 +72,14 @@ const intentos = (() => {
         const lectura = tabla.get("estado");
         let s, cambio;
         lectura.onsuccess = () => {
-          s = lectura.result ?? importar();
-          cambio = cambiar(s);
-          if (cambio === true) s.revision++;
-          if (cambio || !lectura.result) tabla.put(s, "estado");
+          try {
+            s = lectura.result ?? importar();
+            cambio = cambiar(s);
+            if (cambio === true) s.revision++;
+            if (cambio || !lectura.result) tabla.put(s, "estado");
+          } catch {
+            tx.abort();
+          }
         };
         tx.onabort = reject;
         tx.oncomplete = () => {
@@ -180,7 +204,11 @@ const intentos = (() => {
         "X-Pedido-Referencia": referencia, "Content-Type": "application/json" },
       body: cuerpo,
     });
-    const espera = Number(respuesta.headers.get("Retry-After"));
+    if (accion === "recuperar" && [409, 422].includes(respuesta.status)) {
+      throw Object.assign(Error(), { corregir: true });
+    }
+    const valor = respuesta.headers.get("Retry-After");
+    const espera = /^\d+$/.test(valor) ? Math.min(Number(valor), maxEspera) : 0;
     if (espera > 0) throw Object.assign(Error(), { espera });
     const p = await respuesta.json();
     if (respuesta.headers.get("X-Pedido-Version") !== "1" ||
@@ -210,8 +238,8 @@ const intentos = (() => {
   function programar(i, segundos) {
     setTimeout(() => {
       const actual = buscar(vista, i);
-      if (actual && !bloqueado) ejecutar(actual, "consultar");
-    }, segundos * 1000 + 100);
+      if (actual?.esperarHasta && !bloqueado) ejecutar(actual, "consultar");
+    }, Math.min(segundos, maxEspera) * 1000 + 100);
   }
 
   // Una referencia por operación permite que una consulta gane al alta
@@ -250,11 +278,12 @@ const intentos = (() => {
       });
       aplicar(inicio.s);
       if (!inicio.cambio) return;
-      let p, espera;
+      let p, espera, corregir;
       try {
         p = await solicitar(i, accion, referencia, cuerpo);
       } catch (error) {
         espera = error.espera;
+        corregir = error.corregir;
       }
       let mensaje, manual = false, segundos;
       const { s, cambio } = await operar(s => {
@@ -271,6 +300,14 @@ const intentos = (() => {
         if (actual[operacion] !== referencia) return false;
         delete actual[operacion];
         const activa = actual === s.activa;
+        if (p || corregir) {
+          delete actual.demora;
+          delete actual.esperarHasta;
+        }
+        if (corregir) {
+          mensaje = "Verifica el nombre y el teléfono exactos. Si el problema continúa, contacta con la tienda.";
+          return "metadatos";
+        }
         if (!p) {
           segundos = Math.max(espera || 0, Math.min(120, (actual.demora || 2) * 2));
           actual.demora = segundos;
@@ -316,6 +353,11 @@ const intentos = (() => {
       });
       aplicar(s);
       if (!cambio) return;
+      if (p && accion === "consultar") {
+        listo = true;
+        if (aviso === errorProtocolo) aviso = "";
+        renderCarrito();
+      }
       if (mensaje) informar(mensaje);
       if (segundos) programar(i, segundos);
       if (manual && !bloqueado) {
@@ -327,7 +369,8 @@ const intentos = (() => {
           estado.idDirecta = i.items[0].producto_id;
           estado.directa = null;
         }
-        $("form-pedido").reset();
+        const form = $("form-pedido");
+        if (navegar && datos(form, i.items) === cuerpo) form.reset();
         mostrarConfirmacion({ ...p, clave: i.clave, generacion: i.generacion }, i.directa);
         if (navegar && ventana) {
           ventana.opener = null;
@@ -349,7 +392,8 @@ const intentos = (() => {
   }
 
   async function enviar(form, items, directa) {
-    if (!permite(itemsPanel()) || estado.enviando) return;
+    if (estado.enviando) return;
+    if (!permite(itemsPanel())) return informar("Tus datos no se enviaron. Revisa el carrito compartido.");
     const revision = vista.revision;
     const autorizacion = consentimiento;
     const cuerpo = datos(form, items);
@@ -362,6 +406,15 @@ const intentos = (() => {
     let ventana = window.open("", "_blank");
     renderCarrito();
     try {
+      // Verificar antes de congelar la cesta para no dejar una intención sin enviar.
+      if (!await politicaVigente().catch(() => false)) {
+        informar("No se pudo comprobar la política. Tus datos no se enviaron. Revisa la política antes de continuar.");
+        return;
+      }
+      if (autorizacion !== consentimiento || !form.autoriza_datos.checked) {
+        informar("La autorización cambió. Tus datos no se enviaron.");
+        return;
+      }
       const { s, cambio } = await operar(s => {
         if (s.activa || s.revision !== revision) return false;
         s.activa = { clave: uuid(), generacion: revision + 1, items, directa };
@@ -388,11 +441,15 @@ const intentos = (() => {
 
   async function recuperar(i) {
     const dialogo = document.createElement("dialog");
+    dialogo.setAttribute("aria-label", "Recuperar enlace de WhatsApp");
     dialogo.className = "m-auto p-5 rounded-xl";
     dialogo.innerHTML = '<form class="space-y-3"><p>Repite el nombre y el teléfono exactos, incluidos espacios y signos.</p></form>';
     const form = dialogo.querySelector("form");
     for (const label of $("form-pedido").querySelectorAll("label")) form.append(label.cloneNode(true));
     form.reset();
+    form.telefono.maxLength = 30;
+    form.telefono.pattern = String.raw`(?=(?:\D*\d){7,15}\D*$)[\d\s+\(\)\-]+`;
+    form.telefono.title = "Usa de 7 a 15 dígitos";
     form.insertAdjacentHTML("beforeend", '<button class="btn btn-primario">Recuperar enlace</button> <button type="button" class="btn">Cancelar</button>');
     form.lastElementChild.onclick = () => dialogo.close();
     dialogo.onclose = () => dialogo.remove();
@@ -411,10 +468,16 @@ const intentos = (() => {
     const panel = $("intentos");
     panel.textContent = aviso;
     if (vista && Object.keys(vista.lineas).length > 50) {
-      panel.textContent += " Reduce el carrito a 50 productos distintos.";
+      panel.textContent = [aviso, "Reduce el carrito a 50 productos distintos."].filter(Boolean).join(" ");
     }
     panel.hidden = !panel.textContent && !vista?.activa && !vista?.guardadas.length;
     if (!vista || bloqueado) return;
+    clearTimeout(repintado);
+    const proxima = Math.min(...[vista.activa, ...vista.guardadas]
+      .map(i => i?.esperarHasta).filter(fecha => fecha > Date.now()));
+    if (Number.isFinite(proxima)) {
+      repintado = setTimeout(pintar, Math.min(proxima - Date.now(), maxEspera * 1000) + 50);
+    }
     function boton(texto, accion, deshabilitado = false) {
       const b = document.createElement("button");
       b.type = "button";
@@ -431,16 +494,19 @@ const intentos = (() => {
       panel.append(linea);
     }
     const i = vista.activa;
+    if (!listo && !hidratando && !i) {
+      boton("Reintentar verificación", verificar, verificando);
+    }
     if (i) {
       resumen(i, "En verificación. Los extras tienen disponibilidad provisional");
-      const pausa = !listo || i.esperarHasta > Date.now();
+      const pausa = i.esperarHasta > Date.now();
       boton("Consultar", () => ejecutar(i, "consultar"), pausa);
       if (i.ausente && mismo(copia, i) && $("form-pedido").autoriza_datos.checked) {
         boton("Reintentar con los datos originales", () => ejecutar(i, "reintentar", copia.cuerpo), pausa || !!estado.enviando);
       }
       boton("Cerrar intento", () => {
         if (confirm("Puede impedir que se guarde un envío en curso. No cancela un pedido ya creado. ¿Cerrar intento?")) ejecutar(i, "cerrar");
-      }, pausa);
+      }, pausa || !listo);
     }
     for (const g of vista.guardadas) {
       resumen(g, g.dudosa ? "Contacta con la tienda" : "Pedido guardado");
@@ -468,11 +534,30 @@ const intentos = (() => {
     }
   }
 
+  async function verificar() {
+    if (verificando || bloqueado || listo) return;
+    verificando = true;
+    pintar();
+    try {
+      const prueba = await solicitar({ clave: uuid() }, "consultar", uuid());
+      if (prueba.estado !== "ausente") throw Error();
+      listo = true;
+      if (aviso === errorProtocolo) aviso = "";
+    } catch {
+      if (!aviso) aviso = errorProtocolo;
+    } finally {
+      verificando = false;
+      renderCarrito();
+    }
+  }
+
   async function iniciar() {
     try {
       await abrir();
       const { s } = await operar();
-      try { localStorage.removeItem(CLAVE_CARRITO); } catch { /* La fila ya existe. */ }
+      if (s.importada) {
+        try { localStorage.removeItem(CLAVE_CARRITO); } catch { /* La fila ya existe. */ }
+      }
       try {
         canal = new BroadcastChannel("acuarios.pedidos");
         canal.onmessage = () => releer();
@@ -484,15 +569,14 @@ const intentos = (() => {
         copia = null;
         pintar();
       });
+      if (!politica || document.documentElement.dataset.pedidos !== "1") return bloquear();
       aplicar(s);
       await releer(true);
       hidratando = false;
       aplicar(vista, true);
-      if (!politica || document.documentElement.dataset.pedidos !== "1") throw Error();
-      const prueba = await solicitar({ clave: uuid() }, "consultar", uuid());
-      if (prueba.estado !== "ausente") throw Error();
-      listo = true;
-      renderCarrito();
+      // Una consulta correlacionada ya prueba el protocolo. Si la activa falla,
+      // su propio sondeo mantiene el aviso y habilita el envío cuando vuelva.
+      if (!vista.activa && !listo) await verificar();
     } catch {
       if (!bd || !vista) {
         bloquear();

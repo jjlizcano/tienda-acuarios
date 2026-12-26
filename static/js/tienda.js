@@ -118,7 +118,8 @@ function itemsPanel() {
 const contarUnidades = (items) => items.reduce((n, i) => n + i.cantidad, 0);
 
 function renderCarrito() {
-  const items = itemsPanel();
+  // En v1 el control de cantidad respeta también el máximo por línea del servidor.
+  const items = usaV1 ? itemsPanel().map(i => ({ ...i, stock: topeDirecta(i) })) : itemsPanel();
   const directa = estado.panelDirecta;
   const subtotal = items.reduce((s, i) => s + i.precio * i.cantidad, 0);
 
