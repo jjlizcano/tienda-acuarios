@@ -62,7 +62,7 @@ def test_un_solo_formulario_para_el_carrito_y_la_compra_directa(client, js):
     assert "itemsPanel()" in finalizar and "itemsCarrito()" not in finalizar
     # Qué se pide se decide antes de enviar: mientras tanto se puede abrir el carrito.
     assert finalizar.index("const directa = estado.panelDirecta;") < finalizar.index("await api(")
-    assert "estado.directa = { ...producto, cantidad: 1 };" in funcion(js, "comprarAhora")
+    assert "{ ...producto, cantidad: 1 };" in funcion(js, "comprarAhora")
 
 
 def test_el_tope_es_el_del_servidor(js):
@@ -89,6 +89,22 @@ def test_la_compra_directa_no_se_guarda_en_el_navegador(js):
         "localStorage.getItem(CLAVE_CARRITO)) || {};",
         "localStorage.setItem(CLAVE_CARRITO, JSON.stringify(estado.carrito));",
     ]
+
+
+def test_cerrar_el_panel_no_pierde_la_confirmacion(client, js):
+    """Perderla invitaba a repetir la compra: dos pedidos y el doble de stock reservado."""
+    comprar = funcion(js, "comprarAhora")
+    assert "estado.directa = estado.confirmaciones[producto.id] && !otraVez ? null : {" in comprar
+    # Nada la descarta: solo otro pedido guardado del mismo producto ocupa su lugar.
+    assert re.findall(r"estado\.confirmaciones\[?[^;\n]* = [^;\n]*;", js) == ["estado.confirmaciones[cual] = pedido;"]
+    assert re.findall(r"ponerConfirmacion\((.*), null\)", js) == ['"carrito"', '"carrito"']
+    assert "delete estado.confirmaciones" not in js
+    # Otra compra se pide a propósito.
+    assert js.count("comprarAhora(productoEnDetalle, true)") == 1
+    assert '<button id="confirmacion-otra" type="button" class="btn btn-secundario hidden w-full">Comprar otra vez</button>' in client.get("/producto/1").text
+    # Con el producto agotado, «Comprar ahora» no se puede pulsar: queda «Ver pedido #N».
+    enlace = re.search(r"<button [^\n]*data-ver-pedido [^\n]*", funcion(js, "renderDetalle")).group()
+    assert "agotado" not in enlace and "Ver pedido #${pedido.id}" in enlace and 'data-dato="pedido"' in enlace
 
 
 # ---------- CA3 ----------

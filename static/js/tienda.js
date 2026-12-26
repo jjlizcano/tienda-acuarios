@@ -19,7 +19,10 @@ const estado = {
   // pedido en camino, si hay una compra directa, lo enviado es ella: no se abre otra ni se quita hasta terminar.
   directa: null,
   panelDirecta: false, // qué muestra el panel lateral: la compra directa o el carrito
-  confirmaciones: { carrito: null, directa: null }, // el pedido recién guardado de cada uno (RF-9 CA4)
+  idDirecta: null, // de qué producto es la compra directa o su confirmación
+  // Pedidos guardados, para volver a su enlace de WhatsApp: el del carrito (RF-9 CA4) y, por id de producto,
+  // el último de cada compra directa (RF-34 CA2). Llevan nombre y teléfono: solo en memoria.
+  confirmaciones: { carrito: null },
 };
 
 const MAX_POR_PRODUCTO = 99; // el tope del servidor (app/schemas.py)
@@ -206,7 +209,6 @@ function mostrarEnPanel(directa) {
   estado.panelDirecta = directa;
   if (!directa && !estado.enviando) {
     estado.directa = null;
-    estado.confirmaciones.directa = null;
   }
   $("titulo-panel").textContent = directa ? "Comprar ahora" : "Tu carrito";
   $("carrito").setAttribute("aria-label", directa ? "Comprar ahora" : "Carrito de compras");
@@ -216,14 +218,18 @@ function mostrarEnPanel(directa) {
   pintarConfirmacion();
 }
 
-function comprarAhora(producto) {
+/**
+ * Si ya hay un pedido de este producto, vuelve a mostrar su confirmación: un formulario vacío invitaría a
+ * pedirlo dos veces. `otraVez` es la petición expresa de empezar otra compra.
+ */
+function comprarAhora(producto, otraVez = false) {
   if (estado.enviando) {
     mostrarToast("Estamos guardando tu pedido. Espera un momento.", "error");
     return;
   }
   terminarTransicion(); // lo que crece quedaría sobre el panel
-  estado.directa = { ...producto, cantidad: 1 };
-  estado.confirmaciones.directa = null;
+  estado.idDirecta = producto.id;
+  estado.directa = estado.confirmaciones[producto.id] && !otraVez ? null : { ...producto, cantidad: 1 };
   $("error-pedido").classList.add("hidden"); // el de una compra directa anterior
   mostrarEnPanel(true);
   $("form-pedido").scrollTop = 0;
@@ -921,6 +927,7 @@ function renderDetalle(destino = $("detalle-contenido")) {
   const p = productoEnDetalle;
   const agotado = p.stock <= 0;
   const whatsapp = urlWhatsappProducto(p);
+  const pedido = estado.confirmaciones[p.id]; // de «Comprar ahora»; también se ve si se agotó
   const pie = htmlPie(estado.configuracion); // el detalle tapa la tienda: lleva su propio pie (RF-24)
   destino.innerHTML = `
     <div class="sticky top-0 z-10 h-0">
@@ -955,6 +962,7 @@ function renderDetalle(destino = $("detalle-contenido")) {
           </a>
           <button type="button" data-compartir class="btn btn-secundario">${SVG_COMPARTIR}Compartir</button>
         </div>
+        <button type="button" data-dato="pedido" data-ver-pedido ${pedido ? "" : "hidden"} class="enlace cursor-pointer text-sm">${pedido ? `Ver pedido #${pedido.id}` : ""}</button>
         <button type="button" data-ver-carrito class="enlace cursor-pointer text-sm">Ver carrito</button>
       </div>
     </div>
@@ -1000,7 +1008,7 @@ async function compartirProducto() {
 
 // ---------- Pedido ----------
 
-/** Guarda la confirmación del carrito o de la compra directa, o la descarta (null). */
+/** Guarda la confirmación del carrito o de una compra directa (el id del producto), o la descarta (null). */
 function ponerConfirmacion(cual, pedido) {
   estado.confirmaciones[cual] = pedido;
   pintarConfirmacion();
@@ -1012,7 +1020,8 @@ function ponerConfirmacion(cual, pedido) {
  * teléfono del cliente.
  */
 function pintarConfirmacion() {
-  const pedido = estado.confirmaciones[estado.panelDirecta ? "directa" : "carrito"];
+  const directa = estado.panelDirecta;
+  const pedido = directa && estado.directa ? null : estado.confirmaciones[directa ? estado.idDirecta : "carrito"];
   $("confirmacion").classList.toggle("hidden", !pedido);
   $("items-carrito").classList.toggle("hidden", Boolean(pedido));
   $("form-pedido").classList.toggle("hidden", Boolean(pedido));
@@ -1028,10 +1037,13 @@ function pintarConfirmacion() {
     </li>`).join("");
   $("confirmacion-total").textContent = cop(pedido.total);
   $("confirmacion-whatsapp").href = pedido.whatsapp_url;
+  const enFicha = directa && productoEnDetalle?.id === estado.idDirecta; // sin la ficha no se sabe qué queda
+  $("confirmacion-otra").classList.toggle("hidden", !enFicha || productoEnDetalle.stock <= 0);
 }
 
 function mostrarConfirmacion(pedido, directa) {
-  ponerConfirmacion(directa ? "directa" : "carrito", pedido);
+  ponerConfirmacion(directa ? estado.idDirecta : "carrito", pedido);
+  if (directa && productoEnDetalle) actualizarDetalle(productoEnDetalle); // «Ver pedido #N»
   mostrarEnPanel(directa); // con la compra directa en camino pudo abrirse el carrito
   abrirCarrito(true); // pudo cerrarse mientras se guardaba el pedido
   $("confirmacion-titulo").focus({ preventScroll: true }); // el botón que tenía el foco ya no se ve
@@ -1056,6 +1068,7 @@ function refrescarTrasPedido() {
     // La ficha sigue abierta detrás de la compra directa: si no, ofrecería el stock de antes.
     const enFicha = productos.find((p) => p.id === productoEnDetalle?.id);
     if (enFicha) actualizarDetalle(enFicha);
+    pintarConfirmacion(); // si se agotó, sin «Comprar otra vez»
   }).catch(() => {});
 }
 
@@ -1186,9 +1199,13 @@ document.addEventListener("keydown", (e) => {
 });
 $("form-pedido").addEventListener("submit", finalizarPedido);
 $("confirmacion-seguir").addEventListener("click", () => {
-  if (!estado.panelDirecta) ponerConfirmacion("carrito", null); // la otra se descarta al volver a abrir el panel
+  if (!estado.panelDirecta) ponerConfirmacion("carrito", null); // la directa se conserva
   abrirCarrito(false);
   if (!detalleAbierto()) $("abrir-carrito").focus(); // con la ficha detrás, el foco ya volvió a ella
+});
+
+$("confirmacion-otra").addEventListener("click", () => {
+  if (productoEnDetalle) comprarAhora(productoEnDetalle, true);
 });
 
 $("detalle").addEventListener("click", (e) => {
@@ -1198,7 +1215,7 @@ $("detalle").addEventListener("click", (e) => {
   if (!productoEnDetalle) return; // se está cerrando
   const flecha = e.target.closest("[data-galeria]");
   if (flecha) return moverGaleria(Number(flecha.dataset.galeria));
-  if (e.target.closest("[data-comprar-ahora]")) return comprarAhora(productoEnDetalle);
+  if (e.target.closest("[data-comprar-ahora], [data-ver-pedido]")) return comprarAhora(productoEnDetalle);
   if (e.target.closest("[data-agregar-detalle]")) return agregarAlCarrito(productoEnDetalle);
   if (e.target.closest("[data-compartir]")) return compartirProducto();
   if (e.target.closest("[data-ver-carrito]")) {
