@@ -13,6 +13,8 @@ const estado = {
   carrito: cargarCarrito(),
   whatsapp: "", // número de la tienda (RF-14), solo dígitos; vacío si no está configurado
   configuracion: null, // respuesta de /api/configuracion, para el pie de página (RF-24)
+  // Con un pedido en camino, lo enviado: id -> { cantidad, stock al enviar }. Si no, null (RF-9 CA8).
+  enviando: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -35,7 +37,10 @@ function guardarCarrito() {
 function agregarAlCarrito(producto) {
   const item = estado.carrito[producto.id];
   const actual = item?.cantidad ?? 0;
-  if (actual >= producto.stock) {
+  // Con un pedido en camino, el stock puede venir ya descontado: entonces lo enviado no cuenta otra vez.
+  const enviado = estado.enviando?.[producto.id];
+  const descontado = enviado && producto.stock <= enviado.stock - enviado.cantidad;
+  if (actual - (descontado ? enviado.cantidad : 0) >= producto.stock) {
     mostrarToast(`Solo hay ${producto.stock} unidades de ${producto.nombre}`, "error");
     return;
   }
@@ -46,6 +51,7 @@ function agregarAlCarrito(producto) {
 }
 
 function cambiarCantidad(id, delta) {
+  if (estado.enviando) return;
   const item = estado.carrito[id];
   if (!item) return;
   const nueva = item.cantidad + delta;
@@ -60,8 +66,11 @@ function cambiarCantidad(id, delta) {
 /**
  * Actualiza precio/stock de los ítems del carrito con los datos más recientes del catálogo.
  * Con el catálogo completo (sin filtros), quita los productos que ya no están a la venta.
+ * Con un pedido en camino no toca nada: el stock puede venir ya descontado, y ajustar a él lo que aún
+ * incluye lo enviado perdería lo agregado mientras tanto. Al terminar se sincroniza (refrescarTrasPedido).
  */
 function sincronizarCarrito(productos, catalogoCompleto) {
+  if (estado.enviando) return;
   const vigentes = new Map(productos.map((p) => [String(p.id), p]));
   for (const [id, item] of Object.entries(estado.carrito)) {
     const p = vigentes.get(id);
@@ -86,7 +95,8 @@ function renderCarrito() {
 
   $("contador-carrito").textContent = unidades;
   $("subtotal").textContent = cop(subtotal);
-  $("btn-finalizar").disabled = items.length === 0;
+  $("btn-finalizar").disabled = estado.enviando || items.length === 0;
+  $("texto-finalizar").textContent = estado.enviando ? "Guardando pedido…" : "Finalizar pedido por WhatsApp";
   pintarInsignias();
 
   const lista = $("items-carrito");
@@ -103,10 +113,11 @@ function renderCarrito() {
         <p class="meta num text-xs">${cop(i.precio)} c/u</p>
         <div class="mt-2 flex items-center justify-between gap-2">
           <div class="cantidad">
-            <button type="button" data-accion="restar" data-id="${i.id}" aria-label="Restar una unidad">−</button>
+            <button type="button" data-accion="restar" data-id="${i.id}" aria-label="Restar una unidad"
+              ${estado.enviando ? "disabled" : ""}>−</button>
             <span>${i.cantidad}</span>
             <button type="button" data-accion="sumar" data-id="${i.id}" aria-label="Sumar una unidad"
-              ${i.cantidad >= i.stock ? "disabled" : ""}>+</button>
+              ${estado.enviando || i.cantidad >= i.stock ? "disabled" : ""}>+</button>
           </div>
           <p class="precio text-sm">${cop(i.precio * i.cantidad)}</p>
         </div>
@@ -918,8 +929,26 @@ function mostrarConfirmacion(pedido) {
   $("confirmacion-titulo").focus({ preventScroll: true }); // el botón que tenía el foco ya no se ve
 }
 
+/** Quita del carrito solo lo enviado: lo agregado con el pedido en camino se conserva (RF-9 CA8). */
+function quitarEnviado(items) {
+  for (const { producto_id, cantidad } of items) {
+    const item = estado.carrito[producto_id];
+    if (!item) continue;
+    item.cantidad -= cantidad;
+    if (item.cantidad <= 0) delete estado.carrito[producto_id];
+  }
+  guardarCarrito();
+}
+
+/** El catálogo a la vista y, aparte, el completo: un filtro dejaría sin ajustar parte del carrito. */
+function refrescarTrasPedido() {
+  cargarProductos();
+  pedirProductos("").then((productos) => sincronizarCarrito(productos, true)).catch(() => {});
+}
+
 async function finalizarPedido(evento) {
   evento.preventDefault();
+  if (estado.enviando) return; // antes de window.open: un segundo intento tampoco abre otra pestaña
   const form = evento.target;
   const error = $("error-pedido");
   error.classList.add("hidden");
@@ -931,8 +960,8 @@ async function finalizarPedido(evento) {
   // Se abre la pestaña antes del fetch para que el navegador no la bloquee como popup. Si aun así la
   // bloquea (null), la tienda no navega: el cliente usa el enlace de la confirmación.
   const ventana = window.open("", "_blank");
-  const boton = $("btn-finalizar");
-  boton.disabled = true;
+  estado.enviando = Object.fromEntries(itemsCarrito().map((i) => [i.id, { cantidad: i.cantidad, stock: i.stock }]));
+  renderCarrito();
 
   try {
     const pedido = await api("/api/pedidos", {
@@ -946,18 +975,19 @@ async function finalizarPedido(evento) {
     });
     if (ventana) ventana.location.href = pedido.whatsapp_url;
 
-    estado.carrito = {};
-    guardarCarrito();
+    quitarEnviado(items);
     form.reset();
     mostrarConfirmacion(pedido);
-    cargarProductos(); // refresca el stock
   } catch (err) {
     ventana?.close();
     error.textContent = err.message;
     error.classList.remove("hidden");
-    cargarProductos();
+    abrirCarrito(true); // pudo cerrarse mientras tanto, y el error quedaría oculto dentro
+    form.scrollTop = form.scrollHeight; // en pantallas bajas el formulario se desplaza; el error va al final
   } finally {
-    boton.disabled = itemsCarrito().length === 0;
+    estado.enviando = null;
+    renderCarrito();
+    refrescarTrasPedido();
   }
 }
 
