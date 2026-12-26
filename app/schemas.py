@@ -13,8 +13,10 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from pydantic_core import PydanticCustomError
 
 MAX_POR_PRODUCTO = 99  # unidades de un mismo producto en un pedido
+MAX_DESCRIPCION = 2000  # caracteres de la descripción de un producto (RF-35); también en admin.js
 
 
 def cabe_en_bd(numero: int) -> bool:
@@ -44,8 +46,23 @@ def con_minimo(campo: str, minimo: int):
 NombreProducto = Annotated[
     str, StringConstraints(max_length=120), con_minimo("El nombre del producto", 2)
 ]
+
+
+def _saltos_y_maximo(valor: str) -> str:
+    """Deja los saltos de línea como `\\n` (así cada uno cuenta 1) y limita el largo, en español (RF-35)."""
+    valor = valor.replace("\r\n", "\n").replace("\r", "\n")
+    if len(valor) > MAX_DESCRIPCION:
+        raise PydanticCustomError(
+            "string_too_long",
+            "La descripción del producto admite hasta 2.000 caracteres y tiene {largo}",
+            {"largo": f"{len(valor):,}".replace(",", ".")},
+        )
+    return valor
+
+
+# Los espacios y las líneas vacías de los extremos ya llegan recortados (`str_strip_whitespace`).
 Descripcion = Annotated[
-    str, StringConstraints(max_length=300), con_minimo("La descripción del producto", 1)
+    str, AfterValidator(_saltos_y_maximo), con_minimo("La descripción del producto", 1)
 ]
 NombreCategoria = Annotated[str, con_minimo("El nombre de la categoría", 2)]
 NombreCliente = Annotated[str, con_minimo("El nombre del cliente", 2)]
