@@ -441,6 +441,23 @@
 
   .cerrar-flotante { background: var(--color-superficie); border: var(--borde); }
 
+  /* De la tarjeta a la ficha (RF-30): la foto (foto-producto, nombrada por tienda.js) va de un sitio
+     al otro y el resto se funde. Mientras dura, la página no recibe clics: máximo 300 ms. */
+  ::view-transition-group(*) {
+    animation-duration: 280ms;
+    animation-timing-function: cubic-bezier(.2, 0, 0, 1);
+  }
+  ::view-transition-old(*), ::view-transition-new(*) { animation-duration: 200ms; }
+  ::view-transition-old(foto-producto), ::view-transition-new(foto-producto) { animation-duration: 280ms; }
+  /* Lo que tapa el encabezado (o el borde de la ficha) no salta por encima de él. */
+  ::view-transition-image-pair(foto-producto) { animation: recorte-foto 280ms cubic-bezier(.2, 0, 0, 1) both; }
+  /* Lo que va encima de la foto necesita nombre propio, o la foto en movimiento lo taparía. */
+  .transicion-ficha .cerrar-flotante { view-transition-name: ficha-cerrar; }
+  .transicion-ficha [data-galeria="-1"] { view-transition-name: ficha-anterior; }
+  .transicion-ficha [data-galeria="1"] { view-transition-name: ficha-siguiente; }
+  .transicion-ficha #galeria-indicador { view-transition-name: ficha-indicador; }
+  .transicion-ficha #toast:not(.opacity-0) { view-transition-name: aviso; }
+
   /* Confirmación de la eliminación definitiva (RF-20). */
   .dialogo-eliminar {
     width: min(26rem, calc(100vw - 2rem));
@@ -773,3 +790,8 @@
    Van fuera de las capas para ganar a la utilidad que genera Tailwind. */
 #toast.border-cyan-800\/60 { border-color: var(--color-borde-fuerte); }
 #toast.border-rose-700\/60 { border-color: var(--color-peligro); color: var(--color-peligro); }
+
+@keyframes recorte-foto {
+  from { clip-path: inset(var(--recorte-desde, 0%) 0 0 0); }
+  to { clip-path: inset(var(--recorte-hasta, 0%) 0 0 0); }
+}

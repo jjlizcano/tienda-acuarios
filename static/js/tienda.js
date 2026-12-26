@@ -238,21 +238,193 @@ function urlProducto(id) {
   return `${location.origin}/producto/${id}`;
 }
 
+// Cambia en cuanto se pide abrir o cerrar; el DOM puede ir un cuadro detrás, dentro de la transición.
+let fichaAbierta = false;
+
 function detalleAbierto() {
-  return !$("detalle").classList.contains("hidden");
+  return fichaAbierta;
+}
+
+// ---------- Transición de la tarjeta a la ficha (RF-30) ----------
+
+const LIMITE_TRANSICION_MS = 80; // si el navegador tarda más en empezar, se abre o cierra sin animar
+let transicion = null; // la que está en curso
+let cambioPendiente = null; // el cambio de la ficha que aún espera a la transición
+
+function puedeAnimar() {
+  return Boolean(document.startViewTransition)
+    && !matchMedia("(prefers-reduced-motion: reduce)").matches
+    && $("carrito").classList.contains("translate-x-full"); // lo que crece quedaría sobre el carrito
+}
+
+/** El nombre solo dura lo que la transición: dos elementos visibles con el mismo la anularían. */
+function nombrar(elemento, nombre) {
+  if (!elemento) return;
+  elemento.style.viewTransitionName = nombre;
+  elemento.dataset.transicion = "";
+}
+
+function quitarNombres() {
+  for (const elemento of document.querySelectorAll("[data-transicion]")) {
+    elemento.style.viewTransitionName = "";
+    delete elemento.dataset.transicion;
+  }
+}
+
+/** Aplica el cambio pendiente y salta la animación: lo último que se pidió manda. */
+function terminarTransicion() {
+  cambioPendiente?.();
+  transicion?.skipTransition();
+  transicion = null;
+  quitarNombres();
+  document.documentElement.classList.remove("transicion-ficha");
+}
+
+/** `marcar` nombra lo que se ve antes; `cambiar` toca el DOM y nombra lo que se ve después. */
+function conTransicion(animar, marcar, cambiar) {
+  terminarTransicion();
+  if (!animar || !puedeAnimar()) {
+    cambiar(false);
+    return;
+  }
+  document.documentElement.classList.add("transicion-ficha");
+  marcar();
+  let limite;
+  const aplicar = () => {
+    if (cambioPendiente !== aplicar) return; // ya se aplicó
+    cambioPendiente = null;
+    clearTimeout(limite);
+    return cambiar(true);
+  };
+  cambioPendiente = aplicar;
+  const actual = document.startViewTransition(aplicar);
+  transicion = actual;
+  // Si la transición no arranca a tiempo, se abre o cierra ya, sin animar.
+  limite = setTimeout(() => {
+    aplicar();
+    actual.skipTransition();
+  }, LIMITE_TRANSICION_MS);
+  actual.ready.catch(() => {}); // se rechaza al saltarla
+  actual.finished.finally(() => {
+    if (transicion === actual) terminarTransicion();
+  });
+}
+
+/** Parte de la foto tapada por arriba (encabezado o borde de la ficha); null si no se ve nada. */
+function parteTapada(elemento, techo) {
+  const caja = elemento?.getBoundingClientRect();
+  if (!caja?.height || caja.bottom <= techo || caja.top >= innerHeight) return null;
+  return Math.max(0, techo - caja.top) / caja.height;
+}
+
+/** La foto de la tarjeta (si el filtro no la quitó), cuánto la tapa el encabezado y su botón. */
+function fotoDeTarjeta(id) {
+  const tarjeta = $("catalogo").querySelector(`[data-detalle="${id}"]`)?.closest(".tarjeta");
+  const foto = tarjeta?.querySelector(".imagen-producto");
+  const techo = document.querySelector(".cabecera").getBoundingClientRect().bottom;
+  const boton = tarjeta?.querySelector("[data-agregar]");
+  return {
+    foto,
+    tapada: parteTapada(foto, techo),
+    boton: boton?.getBoundingClientRect().top >= techo ? boton : null,
+  };
+}
+
+function fotoDeFichaTapada() {
+  return parteTapada($("galeria-foto"), $("detalle-contenido").getBoundingClientRect().top);
+}
+
+/** El recorte de la foto en movimiento pasa de lo tapado al salir a lo tapado al llegar. */
+function fijarRecorte(desde, hasta) {
+  const estilo = document.documentElement.style;
+  estilo.setProperty("--recorte-desde", `${desde * 100}%`);
+  estilo.setProperty("--recorte-hasta", `${hasta * 100}%`);
+}
+
+/** Muestra la ficha ya pintada con `productoEnDetalle`, haciendo crecer la foto de su tarjeta. */
+function mostrarDetalle(animar) {
+  const id = productoEnDetalle.id;
+  let tarjeta;
+  fichaAbierta = true;
+  document.title = `${productoEnDetalle.nombre} · Acuaviver`;
+  conTransicion(animar, () => {
+    tarjeta = fotoDeTarjeta(id);
+    if (tarjeta.tapada === null) return;
+    nombrar(tarjeta.foto, "foto-producto");
+    nombrar(tarjeta.boton, "tarjeta-boton"); // va sobre la foto: sin nombre, esta lo taparía de golpe
+  }, (animado) => {
+    quitarNombres();
+    $("detalle").classList.replace("hidden", "flex");
+    actualizarBloqueoFondo();
+    $("detalle-contenido").scrollTop = 0; // la X es sticky: enfocarla ya no devuelve el panel arriba
+    $("detalle-contenido").querySelector("[data-cerrar-detalle]").focus();
+    if (!animado || tarjeta.tapada === null) return;
+    nombrar($("galeria-foto"), "foto-producto");
+    fijarRecorte(tarjeta.tapada, 0);
+    // Sin decodificar, la foto de la ficha podría salir en blanco; se espera poco.
+    const foto = $("galeria-foto").querySelector("img");
+    return foto && Promise.race([foto.decode().catch(() => {}), new Promise((listo) => setTimeout(listo, 50))]);
+  });
+}
+
+/** Con la ficha ya abierta, cambia solo lo que difiere: no repite la animación ni mueve el foco. */
+function actualizarDetalle(producto) {
+  const urlVisible = fotosDetalle()[indiceFoto]?.url ?? productoEnDetalle.imagen_url;
+  const fotoAnterior = fotoDetalleHTML();
+  productoEnDetalle = producto;
+  indiceFoto = Math.max(0, fotosDetalle().findIndex((f) => f.url === urlVisible));
+  const enfocado = $("detalle-contenido").contains(document.activeElement) ? document.activeElement : null;
+
+  const borrador = document.createElement("article");
+  renderDetalle(borrador);
+  for (const actual of $("detalle-contenido").querySelectorAll("[data-dato]")) {
+    const nuevo = borrador.querySelector(`[data-dato="${actual.dataset.dato}"]`);
+    for (const { name } of [...actual.attributes]) if (!nuevo.hasAttribute(name)) actual.removeAttribute(name);
+    for (const { name, value } of nuevo.attributes) actual.setAttribute(name, value);
+    if (actual.innerHTML !== nuevo.innerHTML) actual.innerHTML = nuevo.innerHTML;
+  }
+
+  // Fundido, como con las flechas: la foto anterior sigue hasta que la nueva haya cargado.
+  if (fotoDetalleHTML() !== fotoAnterior) fundirFoto(fotoDetalleHTML());
+  const total = fotosDetalle().length;
+  const indicador = $("galeria-indicador");
+  if (indicador && total >= 2) {
+    indicador.textContent = `${indiceFoto + 1} / ${total}`;
+  } else {
+    for (const control of $("detalle-contenido").querySelectorAll(".galeria > :not(#galeria-foto)")) control.remove();
+    $("galeria-foto").insertAdjacentHTML("afterend", htmlControlesGaleria());
+  }
+  // Si lo enfocado desapareció o quedó deshabilitado (una flecha, "Agregar"), el foco va a la X.
+  if (enfocado && (!enfocado.isConnected || enfocado.disabled)) {
+    $("detalle-contenido").querySelector("[data-cerrar-detalle]").focus({ preventScroll: true });
+  }
 }
 
 let peticionDetalle = 0;
 
-/** Abre el detalle; desde el catálogo añade /producto/<id> al historial ("Atrás" lo cierra). */
-async function abrirDetalle(id, desdeCatalogo = false) {
+/**
+ * Abre el detalle; desde el catálogo añade /producto/<id> al historial ("Atrás" lo cierra). Si el
+ * catálogo ya tiene el producto, la ficha se abre enseguida y se pone al día al llegar la respuesta.
+ */
+async function abrirDetalle(id, desdeCatalogo = false, animar = true) {
+  if (desdeCatalogo && fichaAbierta) return; // segundo clic: ni otra entrada del historial ni otra animación
   const peticion = ++peticionDetalle;
+  terminarTransicion(); // un cierre a medias termina antes de repintar la ficha
+  if (desdeCatalogo) history.pushState({ detalle: id }, "", `/producto/${id}`);
+  const conocido = estado.productos.find((p) => p.id === id);
+  if (conocido) {
+    productoEnDetalle = conocido;
+    indiceFoto = 0; // cada producto abre en su primera foto
+    renderDetalle();
+    mostrarDetalle(animar);
+  }
   let producto;
   try {
     producto = await api(`/api/productos/${id}`); // stock y precio al día
   } catch (err) {
     if (peticion !== peticionDetalle) return;
     mostrarToast(`Producto no disponible: ${err.message}`, "error");
+    if (conocido) return cerrarDetalle();
     if (idProductoEnRuta() !== null) history.replaceState(null, "", "/");
     ocultarDetalle();
     return;
@@ -260,30 +432,52 @@ async function abrirDetalle(id, desdeCatalogo = false) {
   // Una respuesta que llega tarde (se abrió otro producto o se cerró el detalle) no repinta ni
   // devuelve la galería a la primera foto.
   if (peticion !== peticionDetalle) return;
-  if (desdeCatalogo) history.pushState({ detalle: id }, "", `/producto/${id}`);
-  productoEnDetalle = producto;
-  indiceFoto = 0; // cada producto abre en su primera foto
-  renderDetalle();
   precargarFotos(producto);
-  document.title = `${producto.nombre} · Acuaviver`;
-  $("detalle").classList.replace("hidden", "flex");
-  actualizarBloqueoFondo();
-  $("detalle-contenido").scrollTop = 0; // la X es sticky: enfocarla ya no devuelve el panel arriba
-  $("detalle-contenido").querySelector("[data-cerrar-detalle]").focus();
+  if (conocido) {
+    actualizarDetalle(producto); // sin repetir la animación; conserva la foto que se esté viendo
+    document.title = `${producto.nombre} · Acuaviver`;
+    return;
+  }
+  productoEnDetalle = producto;
+  indiceFoto = 0;
+  renderDetalle();
+  mostrarDetalle(animar);
 }
 
-function ocultarDetalle() {
+function ocultarDetalle(animar = true) {
   peticionDetalle++; // descarta un detalle que aún se esté cargando
+  terminarTransicion(); // una apertura a medias termina antes, o taparía este cierre
+  const id = productoEnDetalle?.id;
+  const animarCierre = animar && fichaAbierta;
+  let tarjeta;
+  let tapada = null; // de la foto de la ficha; null: la ficha solo se desvanece
+  fichaAbierta = false;
   productoEnDetalle = null;
   document.title = TITULO_TIENDA;
-  $("detalle").classList.replace("flex", "hidden");
-  actualizarBloqueoFondo();
+  conTransicion(animarCierre, () => {
+    tarjeta = fotoDeTarjeta(id);
+    if (tarjeta.tapada === null) return;
+    tapada = fotoDeFichaTapada();
+    if (tapada !== null) nombrar($("galeria-foto"), "foto-producto");
+  }, (animado) => {
+    quitarNombres();
+    $("detalle").classList.replace("flex", "hidden");
+    actualizarBloqueoFondo();
+    if (!animado || tapada === null) return;
+    nombrar(tarjeta.foto, "foto-producto");
+    nombrar(tarjeta.boton, "tarjeta-boton");
+    fijarRecorte(tapada, tarjeta.tapada);
+  });
 }
+
+let volviendo = false; // history.back() pedido y aún sin su popstate
 
 /** Cerrar vuelve a "/": si el detalle se abrió desde el catálogo, deshace su entrada del historial. */
 function cerrarDetalle() {
   if (history.state?.detalle) {
-    history.back(); // el evento popstate lo oculta
+    // Dos Escape seguidos no retroceden dos veces (saldrían de la tienda).
+    if (!volviendo) history.back(); // el evento popstate lo oculta
+    volviendo = true;
     return;
   }
   if (idProductoEnRuta() !== null) history.replaceState(null, "", "/");
@@ -301,7 +495,7 @@ async function cargarConfiguracion() {
   estado.configuracion = config;
   estado.whatsapp = config.whatsapp_numero;
   pintarPie($("pie"), config);
-  if (productoEnDetalle && detalleAbierto()) renderDetalle(); // el detalle pudo abrirse antes
+  if (productoEnDetalle && detalleAbierto()) actualizarDetalle(productoEnDetalle); // pudo abrirse antes
 }
 
 // ---------- Galería del detalle (RF-18 CA5) ----------
@@ -377,12 +571,13 @@ function precargarFotos(p) {
   }
 }
 
-function renderDetalle() {
+/** Lo marcado con data-dato se puede poner al día sin repintar la ficha (actualizarDetalle). */
+function renderDetalle(destino = $("detalle-contenido")) {
   const p = productoEnDetalle;
   const agotado = p.stock <= 0;
   const whatsapp = urlWhatsappProducto(p);
   const pie = htmlPie(estado.configuracion); // el detalle tapa la tienda: lleva su propio pie (RF-24)
-  $("detalle-contenido").innerHTML = `
+  destino.innerHTML = `
     <div class="sticky top-0 z-10 h-0">
       <button type="button" data-cerrar-detalle aria-label="Cerrar detalle" class="btn-icono cerrar-flotante absolute right-3 top-3 size-11">
         <svg class="size-5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z"/></svg>
@@ -396,28 +591,28 @@ function renderDetalle() {
         ${htmlControlesGaleria()}
       </div>
       <div class="flex flex-col gap-3 p-5 sm:p-6 sm:pt-14">
-        <p class="meta text-xs">${escaparHTML(p.categoria)}</p>
-        <h2 id="detalle-nombre" class="text-2xl font-bold leading-tight">${escaparHTML(p.nombre)}</h2>
-        <p class="meta whitespace-pre-line text-sm">${escaparHTML(p.descripcion)}</p>
+        <p data-dato="categoria" class="meta text-xs">${escaparHTML(p.categoria)}</p>
+        <h2 id="detalle-nombre" data-dato="nombre" class="text-2xl font-bold leading-tight">${escaparHTML(p.nombre)}</h2>
+        <p data-dato="descripcion" class="meta whitespace-pre-line text-sm">${escaparHTML(p.descripcion)}</p>
         <div class="pt-2">
-          <p class="precio text-2xl">${cop(p.precio)}</p>
-          <p class="stock mt-1 ${agotado ? "agotado" : "disponible"}">
+          <p data-dato="precio" class="precio text-2xl">${cop(p.precio)}</p>
+          <p data-dato="stock" class="stock mt-1 ${agotado ? "agotado" : "disponible"}">
             ${agotado ? "Agotado" : `${p.stock} disponibles`}
           </p>
         </div>
-        <button type="button" data-agregar-detalle ${agotado ? "disabled" : ""} class="btn btn-primario btn-lg">
+        <button type="button" data-dato="agregar" data-agregar-detalle ${agotado ? "disabled" : ""} class="btn btn-primario btn-lg">
           ${agotado ? "Agotado" : "Agregar al carrito"}
         </button>
         <div class="grid grid-cols-2 gap-2">
           <button type="button" data-compartir class="btn btn-secundario">Compartir</button>
-          <a href="${escaparHTML(whatsapp)}" target="_blank" rel="noopener" class="btn btn-secundario">
+          <a data-dato="whatsapp" href="${escaparHTML(whatsapp)}" target="_blank" rel="noopener" class="btn btn-secundario">
             Preguntar por WhatsApp
           </a>
         </div>
         <button type="button" data-ver-carrito class="enlace cursor-pointer text-sm">Ver carrito</button>
       </div>
     </div>
-    <footer class="pie pie-detalle">
+    <footer data-dato="pie" class="pie pie-detalle">
       ${pie && `<div class="pie-grupos">${pie}</div>`}
       ${document.querySelector("#pie .pie-legal").outerHTML}
     </footer>`;
@@ -579,26 +774,31 @@ $("confirmacion-seguir").addEventListener("click", () => {
 });
 
 $("detalle").addEventListener("click", (e) => {
-  if (e.target === e.currentTarget || e.target.closest("[data-cerrar-detalle]")) return cerrarDetalle();
+  // El segundo clic de un doble clic sobre la tarjeta cae en el fondo: no cierra lo recién abierto.
+  const fondo = e.target === e.currentTarget && e.detail < 2;
+  if (fondo || e.target.closest("[data-cerrar-detalle]")) return cerrarDetalle();
+  if (!productoEnDetalle) return; // se está cerrando
   const flecha = e.target.closest("[data-galeria]");
   if (flecha) return moverGaleria(Number(flecha.dataset.galeria));
   if (e.target.closest("[data-agregar-detalle]")) return agregarAlCarrito(productoEnDetalle);
   if (e.target.closest("[data-compartir]")) return compartirProducto();
   if (e.target.closest("[data-ver-carrito]")) {
+    abrirCarrito(true); // antes de cerrar: con el carrito abierto, el cierre no anima la foto sobre él
     cerrarDetalle();
-    abrirCarrito(true);
   }
 });
 
 // "Atrás" y "Adelante" abren o cierran el detalle según la URL.
-window.addEventListener("popstate", () => {
+window.addEventListener("popstate", (e) => {
+  volviendo = false;
   const id = idProductoEnRuta();
-  if (id !== null) abrirDetalle(id);
-  else ocultarDetalle();
+  const animar = !e.hasUAVisualTransition; // el gesto de "Atrás" del navegador ya trae la suya
+  if (id !== null) abrirDetalle(id, false, animar);
+  else ocultarDetalle(animar);
 });
 
 renderCarrito();
 cargarCategorias().catch(() => {});
 cargarConfiguracion().catch(() => {});
 cargarProductos();
-if (idProductoEnRuta() !== null) abrirDetalle(idProductoEnRuta());
+if (idProductoEnRuta() !== null) abrirDetalle(idProductoEnRuta(), false, false); // entrada directa

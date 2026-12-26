@@ -211,7 +211,13 @@ def test_rf18_galeria_en_el_detalle(client):
     abrir = funcion("abrirDetalle")
     assert "indiceFoto = 0" in abrir and "precargarFotos(producto)" in abrir
     # Una respuesta que llega tarde no repinta el detalle ni devuelve la galería a la primera foto.
-    assert abrir.index("if (peticion !== peticionDetalle) return;") < abrir.index("indiceFoto = 0")
+    # Desde RF-30 la ficha se abre con los datos de la tarjeta: la respuesta, si no es vieja, solo pone
+    # al día lo que cambió y conserva la foto visible.
+    despues = abrir[abrir.index("await api("):]
+    descarte = despues.rindex("if (peticion !== peticionDetalle) return;")
+    assert descarte < despues.index("actualizarDetalle(producto)") < despues.index("indiceFoto = 0")
+    actualizar = funcion("actualizarDetalle")
+    assert "findIndex((f) => f.url === urlVisible)" in actualizar and "indiceFoto = 0" not in actualizar
     assert "peticionDetalle++" in funcion("ocultarDetalle")
     assert ".galeria-flecha" in app_css and ".galeria-indicador" in app_css
 
