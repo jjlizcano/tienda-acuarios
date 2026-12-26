@@ -299,6 +299,8 @@ def test_la_ficha_y_la_tarjeta_parten_la_descripcion(client):
     js = archivo(client, "/static/js/tienda.js")
     partir = funcion(js, "partirDescripcion")
     assert r"split(/\r\n|\r|\n/)" in partir and r"replace(/^\s*\n/" in partir
+    # Los párrafos se conservan al volver a unir las líneas.
+    assert r'return { resumen: resumen.trim(), completa: resto.join("\n").replace(' in partir
     assert "escaparHTML(partirDescripcion(p.descripcion).resumen)" in js  # la tarjeta
     assert "escaparHTML(p.descripcion)" not in js
 
@@ -310,6 +312,11 @@ def test_la_seccion_va_bajo_la_columna_y_antes_del_pie(client):
     posiciones = [ficha.index(parte) for parte in orden]
     assert posiciones == sorted(posiciones)
     seccion = ficha[ficha.index("<section"):ficha.index("</section>")]
+    # Cada parte en su sitio: el resumen junto al precio y lo demás en la sección.
+    assert "const { resumen, completa } = partirDescripcion(p.descripcion);" in ficha
+    [resumen] = re.findall(r'<p data-dato="descripcion"[^>]*>(.*?)</p>', ficha)
+    assert resumen == "${escaparHTML(resumen)}"
+    assert "${escaparHTML(completa)}" in seccion and "${escaparHTML(resumen)}" not in seccion
     assert '${completa ? "" : "hidden"}' in seccion and "${completa && `" in seccion  # sin título si no hay texto
     assert re.search(r"<h3 [^>]*>Descripción del producto</h3>", seccion)  # el nombre del producto es h2
     assert "whitespace-pre-line" in seccion and "<details" not in seccion
@@ -320,3 +327,9 @@ def test_estilos_de_la_descripcion(client):
     assert '.columna-ficha > [data-dato="descripcion"], .ficha-completa { overflow-wrap: anywhere; }' in css
     [regla] = re.findall(r"^  \.ficha-completa \{([^}]*)\}", css, re.M)
     assert "border-top: var(--borde)" in regla and "display" not in regla  # `display` anularía `hidden`
+
+
+def test_la_ficha_preparada_ya_pinta_la_seccion(client):
+    """Sin ella, Tailwind crearía sus estilos al abrir y la primera apertura saldría tarde (RF-30)."""
+    preparar = funcion(archivo(client, "/static/js/tienda.js"), "prepararFicha")
+    assert r'descripcion: "a\nb"' in preparar

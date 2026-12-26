@@ -1061,7 +1061,8 @@ let fichaPreparada = false;
 function prepararFicha() {
   if (fichaPreparada || productoEnDetalle || !estado.productos.length) return;
   fichaPreparada = true;
-  productoEnDetalle = { ...estado.productos[0], imagen_url: "", imagenes: [] };
+  // Con dos líneas, para que la sección «Descripción del producto» también se pinte (RF-35).
+  productoEnDetalle = { ...estado.productos[0], descripcion: "a\nb", imagen_url: "", imagenes: [] };
   renderDetalle();
   productoEnDetalle = null;
 }
