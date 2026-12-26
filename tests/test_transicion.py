@@ -27,24 +27,62 @@ def funcion(js: str, nombre: str) -> str:
     return js[inicio:js.index("\n}\n", inicio)]
 
 
-def test_la_foto_lleva_el_mismo_nombre_en_la_tarjeta_y_en_la_ficha(js):
+def test_la_caja_la_foto_y_los_textos_llevan_el_mismo_nombre_en_los_dos_extremos(js):
+    tarjeta, ficha = funcion(js, "piezasDeTarjeta"), funcion(js, "piezasDeFicha")
+    for nombre in ("ficha-caja", "foto-fondo", "foto-producto", "texto-categoria", "texto-descripcion",
+                   "texto-precio", "texto-stock"):
+        assert f'"{nombre}":' in tarjeta and f'"{nombre}":' in ficha
+    assert "`palabra-${i}`" in tarjeta and "`palabra-${i}`" in ficha
+    # La caja se nombra entera: es la tarjeta en un extremo y el panel de la ficha en el otro.
+    assert '"ficha-caja": tarjeta,' in tarjeta
+    assert '"ficha-caja": $("detalle-contenido"),' in ficha
     abrir, cerrar = funcion(js, "mostrarDetalle"), funcion(js, "ocultarDetalle")
-    assert 'nombrar(tarjeta.foto, "foto-producto")' in abrir
-    assert 'nombrar($("galeria-foto"), "foto-producto")' in abrir
-    assert 'nombrar($("galeria-foto"), "foto-producto")' in cerrar
-    assert 'nombrar(tarjeta.foto, "foto-producto")' in cerrar
+    assert abrir.index("marcarTarjeta(") < abrir.index("marcarFicha()")
+    assert cerrar.index("marcarFicha()") < cerrar.index("marcarTarjeta(")
     # Antes de nombrar el otro extremo se quita el anterior: dos iguales anulan la transición.
     for cuerpo in (abrir, cerrar):
         assert cuerpo.index("quitarNombres();") < cuerpo.index("classList.replace(")
-    # Sin la tarjeta a la vista (o sin la foto de la ficha) no se nombra nada: solo se desvanece.
-    assert "if (tarjeta.tapada === null) return;" in abrir and "if (tarjeta.tapada === null) return;" in cerrar
+        assert "if (!animado || !tarjeta) return;" in cuerpo  # tarjeta fuera de la vista: solo se desvanece
 
 
-def test_dura_entre_200_y_300_ms(css):
+def test_no_se_ve_otra_copia_de_la_tarjeta(js, css):
+    """Su sitio queda vacío mientras es la ficha, y vuelve a verse siempre que se cierra."""
+    assert ".tarjeta[data-en-ficha] { visibility: hidden; }" in css
+    assert 'tarjeta.dataset.enFicha = "";' in funcion(js, "mostrarDetalle")
+    cerrar = funcion(js, "ocultarDetalle")
+    assert cerrar.index('tarjeta.dataset.enFicha = "";') < cerrar.index("soltarTarjeta();")
+    assert cerrar.index("soltarTarjeta();") < cerrar.index("if (!animado || !tarjeta) return;")
+
+
+def test_lo_que_solo_esta_en_un_extremo_viaja_con_la_caja_o_con_la_foto(js):
+    inicio = js.index("const ANCLAS = {")
+    anclas = js[inicio:js.index("};", inicio)]
+    for nombre in ("tarjeta-boton", "ficha-anterior", "ficha-siguiente", "ficha-indicador", "ficha-cerrar"):
+        assert f'"{nombre}": [' in anclas
+
+
+def test_al_terminar_no_quedan_nombres_ni_movimientos(js):
+    """Un movimiento sin cancelar se sumaba al de la siguiente transición."""
+    terminar = funcion(js, "terminarTransicion")
+    assert "movimiento.cancel();" in terminar and "quitarNombres();" in terminar
+    assert "nombre.textContent = nombre.textContent;" in funcion(js, "quitarNombres")
+    # La respuesta que llega a media animación no quita los nombres ni repinta el nombre en palabras.
+    actualizar = funcion(js, "actualizarDetalle")
+    assert 'name === "style" || name === "data-transicion" || name === "data-partido"' in actualizar
+    assert '"partido" in actual.dataset ? "textContent" : "innerHTML"' in actualizar
+
+
+def test_dura_entre_200_y_300_ms(js, css):
     inicio = css.index("::view-transition-group(*)")
-    bloque = css[inicio:css.index("@keyframes", inicio)]
-    duraciones = [int(ms) for ms in re.findall(r"(\d+)ms", bloque[:bloque.index(".transicion-ficha")])]
+    bloque = css[inicio:css.index("/* Confirmación de la eliminación", inicio)]
+    duraciones = [int(ms) for ms in re.findall(r"(\d+)ms", bloque)]
     assert duraciones and all(200 <= ms <= 300 for ms in duraciones)
+    # Lo que añade tienda.js va al mismo paso que lo que mueve el navegador.
+    grupo = bloque[:bloque.index("}")]
+    duracion = re.search(r"const DURACION_MS = (\d+);", js).group(1)
+    curva = re.search(r'const CURVA = "(.+?)";', js).group(1)
+    assert f"animation-duration: {duracion}ms;" in grupo
+    assert f"animation-timing-function: {curva};" in grupo
 
 
 def test_sin_soporte_con_menos_movimiento_o_entrada_directa_no_se_anima(js):
