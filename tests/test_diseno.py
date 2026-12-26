@@ -200,8 +200,12 @@ def test_rf16_la_tarjeta_entera_es_un_solo_enlace(client):
 def test_rf16_el_hover_del_nombre_no_se_queda_pegado_en_tactil(client):
     app = texto(client, HOJAS[1])
 
-    con_raton = re.findall(r"@media \(hover: hover\) \{\s*\.nombre-producto:hover \{[^}]*\}", app)
-    assert len(con_raton) == 1 and app.count(".nombre-producto:hover") == 1
+    for selector, estilo in (
+        (".nombre-producto:hover", "color: var(--color-acento)"),
+        (".btn-agregar:hover", "background: var(--color-fondo)"),
+    ):
+        assert app.count(selector) == 1
+        assert estilo in hover_con_raton(app, selector)
     # El foco de teclado no depende de esa consulta.
     assert "outline: 2px solid var(--color-acento)" in regla(app, ".nombre-producto:focus-visible::after")
 
@@ -294,20 +298,30 @@ def test_rf16_marca_acuaviver(client):
 # RF-18 CA1 · Hover en las tarjetas
 
 
+def hover_con_raton(app, selector):
+    condicion = r"@media \(hover: hover\) and \(pointer: fine\) \{\s*"
+    hover = re.search(condicion + re.escape(selector) + r" \{([^}]*)\}", app)
+    assert hover, f"falta {selector} dentro de la consulta de ratón"
+    return hover.group(1)
+
+
 def test_rf18_hover_de_tarjeta(client):
     app = texto(client, HOJAS[1])
 
     # La transición amplía la del borde (no la reemplaza).
     assert "transition: border-color 0.15s, transform 0.2s ease-out, box-shadow 0.2s ease-out" in regla(app, ".tarjeta")
-    # La escala y la sombra solo con un puntero que hace hover: en táctil no se queda pegada.
-    hover = re.search(r"@media \(hover: hover\) \{\s*\.tarjeta:hover \{([^}]*)\}", app)
-    assert hover, "falta .tarjeta:hover dentro de @media (hover: hover)"
-    assert "transform: scale(1.02)" in hover.group(1)
-    assert "box-shadow: var(--sombra-tarjeta)" in hover.group(1)
-    assert "transform" not in regla(app, ".tarjeta:hover")  # la regla general solo cambia el borde
+    hover = hover_con_raton(app, ".tarjeta:hover")
+    assert "border-color: var(--color-borde-fuerte)" in hover
+    assert "transform: scale(1.02)" in hover
+    assert "box-shadow: var(--sombra-tarjeta)" in hover
+    assert app.count(".tarjeta:hover") == 2  # Solo ratón y movimiento reducido.
     # Sin escala con movimiento reducido.
     reducido = re.search(r"@media \(prefers-reduced-motion: reduce\) \{(.*?)\n  \}", app, re.S)
-    assert reducido and "transform: none" in reducido.group(1)
+    assert reducido and ".tarjeta:hover { transform: none; }" in reducido.group(1)
+    assert app.index(reducido.group()) > app.index(hover)
+    esqueleto = regla(app, ".tarjeta.esqueleto:hover")
+    assert "transform: none" in esqueleto and "box-shadow: none" in esqueleto
+    assert "border-color: var(--color-borde)" in esqueleto
     assert "--sombra-tarjeta:" in texto(client, HOJAS[0])
 
 

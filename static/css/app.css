@@ -251,11 +251,14 @@
     border-radius: var(--radio-lg);
     transition: border-color 0.15s, transform 0.2s ease-out, box-shadow 0.2s ease-out;
   }
-  .tarjeta:hover { border-color: var(--color-borde-fuerte); }
   /* Solo con ratón (RF-18 CA1): en pantallas táctiles el :hover se quedaría pegado tras tocar.
      transform no cambia el flujo, así que el grid no se mueve. */
-  @media (hover: hover) {
-    .tarjeta:hover { transform: scale(1.02); box-shadow: var(--sombra-tarjeta); }
+  @media (hover: hover) and (pointer: fine) {
+    .tarjeta:hover {
+      border-color: var(--color-borde-fuerte);
+      transform: scale(1.02);
+      box-shadow: var(--sombra-tarjeta);
+    }
   }
   @media (prefers-reduced-motion: reduce) {
     .tarjeta { transition: border-color 0.15s; }
@@ -389,7 +392,7 @@
   @media (min-width: 1024px) {
     .btn-agregar { display: none; }
   }
-  @media (hover: hover) {
+  @media (hover: hover) and (pointer: fine) {
     .btn-agregar:hover { background: var(--color-fondo); }
   }
   /* Agotado: relleno gris y sin sombra, para que no se confunda con el activo. */
@@ -437,7 +440,7 @@
   }
 
   /* Solo con ratón: en táctil el :hover se quedaría pegado al volver del producto. */
-  @media (hover: hover) {
+  @media (hover: hover) and (pointer: fine) {
     .nombre-producto:hover { color: var(--color-acento); }
   }
   /* El enlace del nombre se extiende sobre toda la tarjeta, borde incluido (RF-16 CA8 y CA9). El
