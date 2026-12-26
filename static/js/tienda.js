@@ -15,7 +15,14 @@ const estado = {
   configuracion: null, // respuesta de /api/configuracion, para el pie de página (RF-24)
   // Con un pedido en camino, lo enviado: id -> { cantidad, stock al enviar }. Si no, null (RF-9 CA8).
   enviando: null,
+  // «Comprar ahora» (RF-34): el producto con sus unidades, como en el carrito. Vive solo en la página. Con un
+  // pedido en camino, si hay una compra directa, lo enviado es ella: no se abre otra ni se quita hasta terminar.
+  directa: null,
+  panelDirecta: false, // qué muestra el panel lateral: la compra directa o el carrito
+  confirmaciones: { carrito: null, directa: null }, // el pedido recién guardado de cada uno (RF-9 CA4)
 };
+
+const MAX_POR_PRODUCTO = 99; // el tope del servidor (app/schemas.py)
 
 const $ = (id) => document.getElementById(id);
 
@@ -40,18 +47,25 @@ function agregarAlCarrito(producto) {
   // Con un pedido en camino, el stock puede venir ya descontado: entonces lo enviado no cuenta otra vez.
   const enviado = estado.enviando?.[producto.id];
   const descontado = enviado && producto.stock <= enviado.stock - enviado.cantidad;
-  if (actual - (descontado ? enviado.cantidad : 0) >= producto.stock) {
+  const aparte = enviado && estado.directa ? enviado.cantidad : 0; // la compra directa no está en el carrito
+  if (actual + aparte - (descontado ? enviado.cantidad : 0) >= producto.stock) {
     mostrarToast(`Solo hay ${producto.stock} unidades de ${producto.nombre}`, "error");
     return;
   }
   estado.carrito[producto.id] = { ...producto, cantidad: actual + 1 };
-  verConfirmacion(false); // empieza otro pedido
+  ponerConfirmacion("carrito", null); // empieza otro pedido
   guardarCarrito();
   mostrarToast(`${producto.nombre} agregado al carrito`);
 }
 
 function cambiarCantidad(id, delta) {
   if (estado.enviando) return;
+  if (estado.panelDirecta) {
+    const { directa } = estado;
+    directa.cantidad = Math.min(Math.max(directa.cantidad + delta, 1), topeDirecta(directa));
+    renderCarrito();
+    return;
+  }
   const item = estado.carrito[id];
   if (!item) return;
   const nueva = item.cantidad + delta;
@@ -71,6 +85,7 @@ function cambiarCantidad(id, delta) {
  */
 function sincronizarCarrito(productos, catalogoCompleto) {
   if (estado.enviando) return;
+  sincronizarDirecta(productos, catalogoCompleto);
   const vigentes = new Map(productos.map((p) => [String(p.id), p]));
   for (const [id, item] of Object.entries(estado.carrito)) {
     const p = vigentes.get(id);
@@ -88,14 +103,22 @@ function itemsCarrito() {
   return Object.values(estado.carrito);
 }
 
+/** Lo que se está pidiendo en el panel: el carrito o la compra directa (RF-34). */
+function itemsPanel() {
+  if (!estado.panelDirecta) return itemsCarrito();
+  return estado.directa ? [estado.directa] : [];
+}
+
+const contarUnidades = (items) => items.reduce((n, i) => n + i.cantidad, 0);
+
 function renderCarrito() {
-  const items = itemsCarrito();
-  const unidades = items.reduce((n, i) => n + i.cantidad, 0);
+  const items = itemsPanel();
+  const directa = estado.panelDirecta;
   const subtotal = items.reduce((s, i) => s + i.precio * i.cantidad, 0);
 
-  $("contador-carrito").textContent = unidades;
+  $("contador-carrito").textContent = contarUnidades(itemsCarrito()); // nunca la compra directa
   $("subtotal").textContent = cop(subtotal);
-  $("btn-finalizar").disabled = estado.enviando || items.length === 0;
+  $("btn-finalizar").disabled = estado.enviando || contarUnidades(items) === 0;
   $("texto-finalizar").textContent = estado.enviando ? "Guardando pedido…" : "Finalizar pedido por WhatsApp";
   pintarInsignias();
 
@@ -114,10 +137,10 @@ function renderCarrito() {
         <div class="mt-2 flex items-center justify-between gap-2">
           <div class="cantidad">
             <button type="button" data-accion="restar" data-id="${i.id}" aria-label="Restar una unidad"
-              ${estado.enviando ? "disabled" : ""}>−</button>
+              ${estado.enviando || (directa && i.cantidad <= 1) ? "disabled" : ""}>−</button>
             <span>${i.cantidad}</span>
             <button type="button" data-accion="sumar" data-id="${i.id}" aria-label="Sumar una unidad"
-              ${estado.enviando || i.cantidad >= i.stock ? "disabled" : ""}>+</button>
+              ${estado.enviando || i.cantidad >= (directa ? topeDirecta(i) : i.stock) ? "disabled" : ""}>+</button>
           </div>
           <p class="precio text-sm">${cop(i.precio * i.cantidad)}</p>
         </div>
@@ -137,21 +160,91 @@ function pintarInsignias() {
   }
 }
 
+function panelAbierto() {
+  return !$("carrito").classList.contains("translate-x-full");
+}
+
 function abrirCarrito(abrir) {
+  const estabaAbierto = panelAbierto();
   $("carrito").classList.toggle("translate-x-full", !abrir);
   $("carrito").setAttribute("aria-hidden", String(!abrir));
   $("overlay").classList.toggle("opacity-0", !abrir);
   $("overlay").classList.toggle("pointer-events-none", !abrir);
   actualizarBloqueoFondo();
+  $("detalle").inert = abrir; // con el panel encima, el teclado no entra en la ficha
+  if (estabaAbierto && !abrir && detalleAbierto()) enfocarFicha();
+}
+
+/** Al cerrar el panel se vuelve a la ficha: el foco va a «Comprar ahora» o, si se agotó, a la X. */
+function enfocarFicha() {
+  const comprar = $("detalle-contenido").querySelector("[data-comprar-ahora]");
+  const destino = comprar.disabled ? $("detalle-contenido").querySelector("[data-cerrar-detalle]") : comprar;
+  destino.focus({ preventScroll: true });
 }
 
 /** El catálogo no se desplaza con el carrito o el detalle abiertos (RF-21). Solo en <html>: bloquear
     también body rompería el encabezado sticky. */
 function actualizarBloqueoFondo() {
-  const carritoAbierto = !$("carrito").classList.contains("translate-x-full");
+  const carritoAbierto = panelAbierto();
   // Sin clase de Tailwind: al verla por primera vez rehace sus estilos y recalcula toda la página, justo
   // cuando se abre la primera ficha.
   document.documentElement.style.overflow = carritoAbierto || detalleAbierto() ? "hidden" : "";
+}
+
+// ---------- Comprar ahora (RF-34) ----------
+
+function topeDirecta(item) {
+  return Math.min(item.stock, MAX_POR_PRODUCTO);
+}
+
+/**
+ * Elige qué muestra el panel, antes de abrirlo. Al cerrarlo no cambia nada, o se vería el cambio mientras se
+ * desliza: es al abrir el carrito cuando se descarta la compra directa, salvo que esté en camino.
+ */
+function mostrarEnPanel(directa) {
+  if (directa !== estado.panelDirecta) $("error-pedido").classList.add("hidden"); // era del otro
+  estado.panelDirecta = directa;
+  if (!directa && !estado.enviando) {
+    estado.directa = null;
+    estado.confirmaciones.directa = null;
+  }
+  $("titulo-panel").textContent = directa ? "Comprar ahora" : "Tu carrito";
+  $("carrito").setAttribute("aria-label", directa ? "Comprar ahora" : "Carrito de compras");
+  $("cerrar-carrito").setAttribute("aria-label", directa ? "Cerrar" : "Cerrar carrito");
+  $("texto-subtotal").textContent = directa ? "Total" : "Subtotal";
+  renderCarrito();
+  pintarConfirmacion();
+}
+
+function comprarAhora(producto) {
+  if (estado.enviando) {
+    mostrarToast("Estamos guardando tu pedido. Espera un momento.", "error");
+    return;
+  }
+  terminarTransicion(); // lo que crece quedaría sobre el panel
+  estado.directa = { ...producto, cantidad: 1 };
+  estado.confirmaciones.directa = null;
+  $("error-pedido").classList.add("hidden"); // el de una compra directa anterior
+  mostrarEnPanel(true);
+  $("form-pedido").scrollTop = 0;
+  abrirCarrito(true);
+  $("cerrar-carrito").focus({ preventScroll: true });
+}
+
+/** Pone al día precio y stock de la compra directa; si ya no alcanza, ajusta las unidades y avisa. */
+function sincronizarDirecta(productos, catalogoCompleto) {
+  const item = estado.directa;
+  if (!item || estado.enviando) return;
+  const vigente = productos.find((p) => p.id === item.id) ?? (catalogoCompleto ? { stock: 0 } : null);
+  if (!vigente) return;
+  const antes = item.cantidad;
+  Object.assign(item, vigente);
+  item.cantidad = Math.min(Math.max(antes, 1), topeDirecta(item)); // 0 solo si se agotó
+  renderCarrito();
+  if (item.cantidad >= antes || !panelAbierto()) return;
+  mostrarToast(item.cantidad
+    ? `Ajustamos la cantidad: ${item.stock === 1 ? "queda 1 unidad" : `quedan ${item.stock} unidades`} de ${item.nombre}`
+    : `${item.nombre} se agotó`, "error");
 }
 
 // ---------- Catálogo ----------
@@ -682,6 +775,7 @@ async function abrirDetalle(id, desdeCatalogo = false, animar = true) {
   // devuelve la galería a la primera foto.
   if (peticion !== peticionDetalle) return;
   precargarFotos(producto);
+  sincronizarDirecta([producto], false); // «Comprar ahora» pudo abrirse antes de la respuesta
   if (conocido) {
     actualizarDetalle(producto); // sin repetir la animación; conserva la foto que se esté viendo
     document.title = `${producto.nombre} · Acuaviver`;
@@ -717,6 +811,8 @@ function ocultarDetalle(animar = true) {
     const hasta = marcarTarjeta(tarjeta);
     transicion?.ready.then(() => moverPiezas(desde, hasta), () => {});
   });
+  // «Atrás» con la compra directa abierta cierra las dos: sin su ficha, no hay a dónde volver.
+  if (estado.panelDirecta && panelAbierto()) abrirCarrito(false);
 }
 
 let volviendo = false; // history.back() pedido y aún sin su popstate
@@ -849,14 +945,15 @@ function renderDetalle(destino = $("detalle-contenido")) {
             ${agotado ? "Agotado" : textoStock(p)}
           </p>
         </div>
-        <button type="button" data-dato="agregar" data-agregar-detalle ${agotado ? "disabled" : ""} class="btn btn-primario btn-lg">
+        <button type="button" data-dato="comprar" data-comprar-ahora ${agotado ? "disabled" : ""} class="btn btn-primario btn-lg">Comprar ahora</button>
+        <button type="button" data-dato="agregar" data-agregar-detalle ${agotado ? "disabled" : ""} class="btn btn-suave btn-lg">
           ${agotado ? "Agotado" : `${SVG_CARRITO}Agregar al carrito`}
         </button>
-        <div class="acciones-ficha grid gap-2">
-          <button type="button" data-compartir class="btn btn-secundario">${SVG_COMPARTIR}Compartir</button>
+        <div class="acciones-ficha">
           <a data-dato="whatsapp" href="${escaparHTML(whatsapp)}" target="_blank" rel="noopener" class="btn btn-secundario">
             ${SVG_WHATSAPP}<span>Preguntar por WhatsApp</span>
           </a>
+          <button type="button" data-compartir class="btn btn-secundario">${SVG_COMPARTIR}Compartir</button>
         </div>
         <button type="button" data-ver-carrito class="enlace cursor-pointer text-sm">Ver carrito</button>
       </div>
@@ -903,19 +1000,26 @@ async function compartirProducto() {
 
 // ---------- Pedido ----------
 
-/** Alterna, dentro del panel, la confirmación con la lista y el formulario. renderCarrito no la toca. */
-function verConfirmacion(ver) {
-  $("confirmacion").classList.toggle("hidden", !ver);
-  $("items-carrito").classList.toggle("hidden", ver);
-  $("form-pedido").classList.toggle("hidden", ver);
-  if (!ver) $("confirmacion-whatsapp").removeAttribute("href"); // lleva el nombre y el teléfono
+/** Guarda la confirmación del carrito o de la compra directa, o la descarta (null). */
+function ponerConfirmacion(cual, pedido) {
+  estado.confirmaciones[cual] = pedido;
+  pintarConfirmacion();
 }
 
 /**
- * Pedido guardado (RF-9 CA4). Vive solo en la página: no se guarda en localStorage ni sessionStorage,
- * porque whatsapp_url contiene el nombre y el teléfono del cliente.
+ * Pedido guardado (RF-9 CA4), en lugar de la lista y el formulario. renderCarrito no lo toca. Vive solo en
+ * la página: no se guarda en localStorage ni sessionStorage, porque whatsapp_url contiene el nombre y el
+ * teléfono del cliente.
  */
-function mostrarConfirmacion(pedido) {
+function pintarConfirmacion() {
+  const pedido = estado.confirmaciones[estado.panelDirecta ? "directa" : "carrito"];
+  $("confirmacion").classList.toggle("hidden", !pedido);
+  $("items-carrito").classList.toggle("hidden", Boolean(pedido));
+  $("form-pedido").classList.toggle("hidden", Boolean(pedido));
+  if (!pedido) {
+    $("confirmacion-whatsapp").removeAttribute("href"); // lleva el nombre y el teléfono
+    return;
+  }
   $("confirmacion-titulo").textContent = `Pedido #${pedido.id} guardado`;
   $("confirmacion-items").innerHTML = pedido.items.map((i) => `
     <li class="flex justify-between gap-3 py-2 text-sm">
@@ -924,7 +1028,11 @@ function mostrarConfirmacion(pedido) {
     </li>`).join("");
   $("confirmacion-total").textContent = cop(pedido.total);
   $("confirmacion-whatsapp").href = pedido.whatsapp_url;
-  verConfirmacion(true);
+}
+
+function mostrarConfirmacion(pedido, directa) {
+  ponerConfirmacion(directa ? "directa" : "carrito", pedido);
+  mostrarEnPanel(directa); // con la compra directa en camino pudo abrirse el carrito
   abrirCarrito(true); // pudo cerrarse mientras se guardaba el pedido
   $("confirmacion-titulo").focus({ preventScroll: true }); // el botón que tenía el foco ya no se ve
 }
@@ -943,9 +1051,15 @@ function quitarEnviado(items) {
 /** El catálogo a la vista y, aparte, el completo: un filtro dejaría sin ajustar parte del carrito. */
 function refrescarTrasPedido() {
   cargarProductos();
-  pedirProductos("").then((productos) => sincronizarCarrito(productos, true)).catch(() => {});
+  pedirProductos("").then((productos) => {
+    sincronizarCarrito(productos, true);
+    // La ficha sigue abierta detrás de la compra directa: si no, ofrecería el stock de antes.
+    const enFicha = productos.find((p) => p.id === productoEnDetalle?.id);
+    if (enFicha) actualizarDetalle(enFicha);
+  }).catch(() => {});
 }
 
+/** Pide lo que muestra el panel: el carrito o la compra directa. */
 async function finalizarPedido(evento) {
   evento.preventDefault();
   if (estado.enviando) return; // antes de window.open: un segundo intento tampoco abre otra pestaña
@@ -953,14 +1067,16 @@ async function finalizarPedido(evento) {
   const error = $("error-pedido");
   error.classList.add("hidden");
 
-  const items = itemsCarrito().map((i) => ({ producto_id: i.id, cantidad: i.cantidad }));
+  const directa = estado.panelDirecta;
+  const pedidos = itemsPanel().filter((i) => i.cantidad > 0);
+  const items = pedidos.map((i) => ({ producto_id: i.id, cantidad: i.cantidad }));
   if (!items.length) return;
   if (!form.reportValidity()) return;
 
   // Se abre la pestaña antes del fetch para que el navegador no la bloquee como popup. Si aun así la
   // bloquea (null), la tienda no navega: el cliente usa el enlace de la confirmación.
   const ventana = window.open("", "_blank");
-  estado.enviando = Object.fromEntries(itemsCarrito().map((i) => [i.id, { cantidad: i.cantidad, stock: i.stock }]));
+  estado.enviando = Object.fromEntries(pedidos.map((i) => [i.id, { cantidad: i.cantidad, stock: i.stock }]));
   renderCarrito();
 
   try {
@@ -975,11 +1091,13 @@ async function finalizarPedido(evento) {
     });
     if (ventana) ventana.location.href = pedido.whatsapp_url;
 
-    quitarEnviado(items);
+    if (directa) estado.directa = null;
+    else quitarEnviado(items);
     form.reset();
-    mostrarConfirmacion(pedido);
+    mostrarConfirmacion(pedido, directa);
   } catch (err) {
     ventana?.close();
+    mostrarEnPanel(directa);
     error.textContent = err.message;
     error.classList.remove("hidden");
     abrirCarrito(true); // pudo cerrarse mientras tanto, y el error quedaría oculto dentro
@@ -1045,11 +1163,14 @@ $("items-carrito").addEventListener("click", (e) => {
   cambiarCantidad(boton.dataset.id, boton.dataset.accion === "sumar" ? 1 : -1);
 });
 
-$("abrir-carrito").addEventListener("click", () => abrirCarrito(true));
+$("abrir-carrito").addEventListener("click", () => {
+  mostrarEnPanel(false);
+  abrirCarrito(true);
+});
 $("cerrar-carrito").addEventListener("click", () => abrirCarrito(false));
 $("overlay").addEventListener("click", () => abrirCarrito(false));
 document.addEventListener("keydown", (e) => {
-  const carritoAbierto = !$("carrito").classList.contains("translate-x-full");
+  const carritoAbierto = panelAbierto();
   // Flechas del teclado: galería del detalle (RF-18 CA5), salvo escribiendo o con el carrito abierto.
   const paso = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
   if (paso) {
@@ -1065,9 +1186,9 @@ document.addEventListener("keydown", (e) => {
 });
 $("form-pedido").addEventListener("submit", finalizarPedido);
 $("confirmacion-seguir").addEventListener("click", () => {
-  verConfirmacion(false);
+  if (!estado.panelDirecta) ponerConfirmacion("carrito", null); // la otra se descarta al volver a abrir el panel
   abrirCarrito(false);
-  $("abrir-carrito").focus();
+  if (!detalleAbierto()) $("abrir-carrito").focus(); // con la ficha detrás, el foco ya volvió a ella
 });
 
 $("detalle").addEventListener("click", (e) => {
@@ -1077,9 +1198,11 @@ $("detalle").addEventListener("click", (e) => {
   if (!productoEnDetalle) return; // se está cerrando
   const flecha = e.target.closest("[data-galeria]");
   if (flecha) return moverGaleria(Number(flecha.dataset.galeria));
+  if (e.target.closest("[data-comprar-ahora]")) return comprarAhora(productoEnDetalle);
   if (e.target.closest("[data-agregar-detalle]")) return agregarAlCarrito(productoEnDetalle);
   if (e.target.closest("[data-compartir]")) return compartirProducto();
   if (e.target.closest("[data-ver-carrito]")) {
+    mostrarEnPanel(false);
     abrirCarrito(true); // antes de cerrar: con el carrito abierto, el cierre no anima la foto sobre él
     cerrarDetalle();
   }

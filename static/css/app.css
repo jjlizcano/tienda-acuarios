@@ -83,6 +83,9 @@
   .btn-primario { background: var(--color-acento); color: var(--color-superficie); }
   .btn-primario:hover { background: var(--color-acento-hover); }
 
+  .btn-suave { background: var(--color-acento-suave); color: var(--color-acento); }
+  .btn-suave:hover { background: var(--color-acento-suave-hover); color: var(--color-acento-hover); }
+
   .btn-secundario {
     background: var(--color-superficie);
     border-color: var(--color-borde-fuerte);
@@ -108,13 +111,16 @@
   .btn-sm { padding: 0.375rem var(--esp-3); border-radius: var(--radio-sm); font-size: var(--texto-xs); }
   .btn-lg { padding: var(--esp-3) var(--esp-4); font-size: var(--texto-md); }
   .btn > svg { flex: none; width: 1.25rem; height: 1.25rem; } /* sin flex: none, un texto en 2 líneas lo encoge */
-  /* "Compartir" y "Preguntar por WhatsApp" van a media columna: con poco aire e icono algo menor, el
-     segundo sigue en 2 líneas a 320 px, también con barra de desplazamiento. Con la letra ampliada no
-     caben dos columnas (van en rem) y pasan a una. El texto se acota para que no separe el icono. */
-  .acciones-ficha { grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr)); }
-  .acciones-ficha > .btn { gap: 0.25rem; padding-inline: 0.25rem; }
-  .acciones-ficha > .btn > svg { width: 1.125rem; height: 1.125rem; }
-  .acciones-ficha > .btn > span { max-width: 7em; }
+  /* "Preguntar por WhatsApp" y "Compartir", a medias. Con la letra ampliada no caben lado a lado (el ancho
+     de partida va en rem) y se apilan. El texto se acota para que no separe el icono. */
+  .acciones-ficha { display: flex; flex-wrap: wrap; gap: var(--esp-2); }
+  .acciones-ficha > .btn { flex: 1 1 7.25rem; padding-inline: 0.25rem; }
+  .acciones-ficha > .btn > span { max-width: 7em; text-align: left; }
+  /* A 320 px, a medias, el texto de WhatsApp pasaría a 3 líneas: se lleva algo más de ancho. */
+  @media (max-width: 359px) {
+    .acciones-ficha > .btn { flex-basis: 6.5rem; }
+    .acciones-ficha > .btn:first-child { flex-basis: 8.25rem; }
+  }
 
   .btn:disabled {
     background: var(--color-borde);

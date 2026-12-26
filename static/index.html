@@ -60,14 +60,14 @@
       class="dialogo panel-detalle relative w-full max-w-3xl overflow-y-auto sm:rounded-[14px]"></article>
   </div>
 
-  <!-- Fondo del carrito -->
-  <div id="overlay" class="velo pointer-events-none fixed inset-0 z-40 opacity-0 transition-opacity duration-300"></div>
+  <!-- Fondo del carrito, también por encima de la ficha (RF-34) -->
+  <div id="overlay" class="velo pointer-events-none fixed inset-0 z-[46] opacity-0 transition-opacity duration-300"></div>
 
-  <!-- Carrito lateral -->
+  <!-- Panel lateral: el carrito o, desde la ficha, «Comprar ahora» (RF-34) -->
   <aside id="carrito" aria-label="Carrito de compras" aria-hidden="true"
     class="cajon fixed inset-y-0 right-0 z-50 flex w-full max-w-md translate-x-full flex-col transition-transform duration-300">
     <div class="separado-abajo flex items-center justify-between px-5 py-3">
-      <h2 class="text-lg font-bold">Tu carrito</h2>
+      <h2 id="titulo-panel" class="text-lg font-bold">Tu carrito</h2>
       <button id="cerrar-carrito" type="button" class="btn-icono" aria-label="Cerrar carrito">
         <svg class="size-5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z"/></svg>
       </button>
@@ -77,7 +77,7 @@
 
     <form id="form-pedido" class="separado space-y-3 px-5 py-4" novalidate>
       <div class="flex items-baseline justify-between">
-        <span class="meta text-sm">Subtotal</span>
+        <span id="texto-subtotal" class="meta text-sm">Subtotal</span>
         <span id="subtotal" class="precio text-xl">$0</span>
       </div>
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
