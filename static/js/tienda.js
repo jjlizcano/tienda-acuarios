@@ -508,6 +508,7 @@ const ANCLAS = {
  */
 function acompanar(desde, hasta) {
   const extremos = [desde, hasta];
+  const sinPareja = colocarPalabrasSinPareja(extremos);
   for (const nombre of new Set([...desde.cajas.keys(), ...hasta.cajas.keys()])) {
     let cajas = extremos.map((e) => e.cajas.get(nombre));
     if (!cajas[0] || !cajas[1]) {
@@ -531,7 +532,38 @@ function acompanar(desde, hasta) {
     }
   }
   if (desde.esquinas !== hasta.esquinas) mover("ficha-caja", { borderRadius: [desde.esquinas, hasta.esquinas] });
-  desviarTextos(extremos);
+  // Crecen con el resto del nombre, pero solo se ven con la ficha casi a su tamaño: antes no caben.
+  for (const [nombre, cajas] of sinPareja) {
+    mover(nombre, {
+      width: cajas.map((caja) => `${caja.width}px`),
+      height: cajas.map((caja) => `${caja.height}px`),
+      translate: cajas.map((caja) => `${caja.left - cajas[fichaAbierta ? 1 : 0].left}px ${caja.top - cajas[fichaAbierta ? 1 : 0].top}px`),
+    });
+    mover(nombre, fichaAbierta ? { opacity: [0, 0, 1, 1], offset: [0, 0.85, 0.97, 1] } : { opacity: [1, 0, 0], offset: [0, 0.1, 1] });
+  }
+  desviarTextos(extremos, sinPareja);
+}
+
+/**
+ * Las palabras que la tarjeta no muestra porque no caben en sus dos líneas: les da en ella el sitio que
+ * tendrían respecto a la primera palabra, a la escala de su letra.
+ */
+function colocarPalabrasSinPareja(extremos) {
+  const [ficha, tarjeta] = fichaAbierta ? [extremos[1], extremos[0]] : extremos;
+  const sinPareja = new Map();
+  const primera = ficha.cajas.get("palabra-0");
+  const destino = tarjeta.cajas.get("palabra-0");
+  if (!primera || !destino) return sinPareja;
+  const escala = destino.height / primera.height;
+  for (const [nombre, caja] of ficha.cajas) {
+    if (!nombre.startsWith("palabra-") || tarjeta.cajas.has(nombre)) continue;
+    const [left, top] = [destino.left + (caja.left - primera.left) * escala, destino.top + (caja.top - primera.top) * escala];
+    const [width, height] = [caja.width * escala, caja.height * escala];
+    const enTarjeta = { left, top, width, height, right: left + width, bottom: top + height };
+    tarjeta.cajas.set(nombre, enTarjeta);
+    sinPareja.set(nombre, fichaAbierta ? [enTarjeta, caja] : [caja, enTarjeta]);
+  }
+  return sinPareja;
 }
 
 /** Se cancela al terminar, o contaría en la siguiente transición. */
@@ -542,7 +574,7 @@ function mover(nombre, cuadros, composite = "replace") {
   }));
 }
 
-function desviarTextos(extremos) {
+function desviarTextos(extremos, sinPareja) {
   const ambos = [...extremos[0].cajas.keys()].filter((nombre) => extremos[1].cajas.has(nombre));
   const palabras = ambos.filter((nombre) => nombre.startsWith("palabra-"));
   const textos = [...palabras, ...ambos.filter((nombre) => nombre.startsWith("texto-"))];
@@ -552,7 +584,7 @@ function desviarTextos(extremos) {
   let cambia = false;
   const salto = 0.45;
   const enSalto = ([antes, despues]) => antes * (1 - salto) + despues * salto;
-  for (const nombre of palabras.slice(1)) {
+  for (const nombre of palabras.slice(1).filter((palabra) => !sinPareja.has(palabra))) {
     const cajas = extremos.map((e) => e.cajas.get(nombre));
     const altos = cajas.map((caja) => caja.height);
     // Distancia a la primera palabra, en cada extremo.
@@ -571,7 +603,11 @@ function desviarTextos(extremos) {
   if (ficha.cajas.get("texto-categoria").left < foto(ficha).right) return;
   const p = 0.6; // de la tarjeta a la ficha
   const en = (nombre, lado) => tarjeta.cajas.get(nombre)[lado] * (1 - p) + ficha.cajas.get(nombre)[lado] * p;
-  const derecha = Math.max(...textos.filter((n) => n !== "texto-descripcion").map((n) => en(n, "right")));
+  // Una palabra puede estar en el sitio que tiene en la tarjeta o en el de la ficha: cuenta el más ancho.
+  const finPalabra = (nombre) => en(palabras[0], "left") + en(nombre, "width") + Math.max(...[tarjeta, ficha].map(({ cajas }) =>
+    (cajas.get(nombre).left - cajas.get(palabras[0]).left) * en(nombre, "height") / cajas.get(nombre).height));
+  const derecha = Math.max(...palabras.map(finPalabra),
+    ...["texto-categoria", "texto-precio", "texto-stock"].filter((n) => textos.includes(n)).map((n) => en(n, "right")));
   const x = Math.min(en("foto-fondo", "right") + 12 - en("texto-categoria", "left"), en("ficha-caja", "right") - 12 - derecha);
   const y = Math.min(en("foto-fondo", "bottom") + 12 - en("texto-categoria", "top"),
     en("ficha-caja", "bottom") - 12 - en("texto-stock", "bottom"));

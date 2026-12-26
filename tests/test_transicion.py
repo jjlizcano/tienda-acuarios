@@ -61,6 +61,19 @@ def test_lo_que_solo_esta_en_un_extremo_viaja_con_la_caja_o_con_la_foto(js):
         assert f'"{nombre}": [' in anclas
 
 
+def test_las_palabras_que_no_caben_en_la_tarjeta_viajan_con_el_nombre(js):
+    """Ancladas a la esquina de la caja pisaban el precio y se salían de ella."""
+    colocar = funcion(js, "colocarPalabrasSinPareja")
+    assert "const escala = destino.height / primera.height;" in colocar
+    assert 'ficha.cajas.get("palabra-0")' in colocar and 'tarjeta.cajas.get("palabra-0")' in colocar
+    acompanar = funcion(js, "acompanar")
+    # Se colocan antes de recorrer las piezas: así no caen en el ancla por defecto.
+    assert acompanar.index("colocarPalabrasSinPareja(extremos)") < acompanar.index("for (const nombre of new Set(")
+    # Solo se ven con la ficha casi a su tamaño, y el paso de cambio de línea no las vuelve a mostrar.
+    assert "offset: [0, 0.85, 0.97, 1]" in acompanar and "offset: [0, 0.1, 1]" in acompanar
+    assert "!sinPareja.has(palabra)" in funcion(js, "desviarTextos")
+
+
 def test_al_terminar_no_quedan_nombres_ni_movimientos(js):
     """Un movimiento sin cancelar se sumaba al de la siguiente transición."""
     terminar = funcion(js, "terminarTransicion")
