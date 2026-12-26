@@ -1,4 +1,4 @@
-"""RF-9 CA4 · Confirmación en el panel del carrito tras guardar un pedido. Datos ficticios."""
+"""RF-9 CA4 y CA8 · Confirmación tras guardar un pedido, y el carrito mientras se guarda. Datos ficticios."""
 
 import re
 
@@ -56,7 +56,9 @@ def test_si_el_servidor_rechaza_el_pedido_no_hay_confirmacion(js):
     exito, error = funcion(js, "finalizarPedido").split("} catch (err) {")
     assert "mostrarConfirmacion(pedido);" in exito
     assert "ventana?.close();" in error and "error.textContent = err.message;" in error
-    for cambio in ("onfirmacion(", "form.reset()", "estado.carrito = {}", "abrirCarrito("):
+    # CA8: tampoco se quita nada del carrito, y este se abre para que se vea el error.
+    assert "abrirCarrito(true);" in error
+    for cambio in ("onfirmacion(", "form.reset()", "estado.carrito", "quitarEnviado("):
         assert cambio not in error
 
 
@@ -76,3 +78,47 @@ def test_la_confirmacion_no_se_guarda_en_el_navegador(js):
     assert re.findall(r"(?:local|session)Storage\.setItem\([^;]*;", js) == [
         "localStorage.setItem(CLAVE_CARRITO, JSON.stringify(estado.carrito));"
     ]
+
+
+# ---------- CA8: mientras se guarda ----------
+
+
+def test_un_segundo_envio_se_descarta_antes_de_abrir_otra_pestana(js):
+    cuerpo = funcion(js, "finalizarPedido")
+    guarda = cuerpo.index("if (estado.enviando) return;")
+    marca = cuerpo.index("estado.enviando = Object.fromEntries(")
+    assert guarda < cuerpo.index("window.open(") < marca < cuerpo.index('api("/api/pedidos"')
+    # Se restablece siempre, también si falla la red, y antes de volver a sincronizar el carrito.
+    final = cuerpo.split("} finally {")[1]
+    assert final.index("estado.enviando = null;") < final.index("renderCarrito();") < final.index("refrescarTrasPedido();")
+    assert js.count("estado.enviando = ") == 2
+
+
+def test_repintar_el_carrito_no_reactiva_el_envio_ni_las_cantidades(js):
+    cuerpo = funcion(js, "renderCarrito")
+    assert '$("btn-finalizar").disabled = estado.enviando || items.length === 0;' in cuerpo
+    assert '"Guardando pedido…"' in cuerpo
+    assert '${estado.enviando ? "disabled" : ""}>−' in cuerpo
+    assert '${estado.enviando || i.cantidad >= i.stock ? "disabled" : ""}>+' in cuerpo
+    for nombre in ("cambiarCantidad", "sincronizarCarrito"):
+        assert "if (estado.enviando) return;" in funcion(js, nombre)
+
+
+@pytest.mark.parametrize("ruta", ("/", "/producto/1"))
+def test_el_texto_del_boton_se_puede_cambiar_sin_perder_el_icono(client, ruta):
+    assert '<span id="texto-finalizar">Finalizar pedido por WhatsApp</span>' in client.get(ruta).text
+
+
+def test_con_el_stock_ya_descontado_lo_enviado_no_cuenta_dos_veces(js):
+    cuerpo = funcion(js, "agregarAlCarrito")
+    assert "producto.stock <= enviado.stock - enviado.cantidad" in cuerpo
+    assert "if (actual - (descontado ? enviado.cantidad : 0) >= producto.stock) {" in cuerpo
+
+
+def test_al_guardarse_solo_se_quita_lo_enviado(js):
+    assert "quitarEnviado(items);" in funcion(js, "finalizarPedido")
+    assert "item.cantidad -= cantidad;" in funcion(js, "quitarEnviado")
+    assert "estado.carrito = " not in js  # nada vacía el carrito entero
+    # El sobrante se ajusta con el catálogo completo, aunque haya un filtro puesto.
+    refresco = funcion(js, "refrescarTrasPedido")
+    assert 'pedirProductos("").then((productos) => sincronizarCarrito(productos, true))' in refresco

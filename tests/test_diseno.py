@@ -255,10 +255,12 @@ def test_rf9_agregar_al_carrito_respeta_el_stock(client):
     inicio = tienda.index("function agregarAlCarrito(")
     agregar = tienda[inicio : tienda.index("\n}", inicio)]
 
+    assert "  const actual = item?.cantidad ?? 0;\n" in agregar
+    # Sin un pedido en camino no se descuenta nada: `actual` se compara entero (RF-9 CA8).
+    assert "  const enviado = estado.enviando?.[producto.id];\n  const descontado = enviado && " in agregar
     # Con el stock completo en el carrito avisa y sale, justo antes de sumar la unidad (RF-9 CA2).
     assert (
-        "  const actual = item?.cantidad ?? 0;\n"
-        "  if (actual >= producto.stock) {\n"
+        "  if (actual - (descontado ? enviado.cantidad : 0) >= producto.stock) {\n"
         '    mostrarToast(`Solo hay ${producto.stock} unidades de ${producto.nombre}`, "error");\n'
         "    return;\n"
         "  }\n"
