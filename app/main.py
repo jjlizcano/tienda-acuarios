@@ -241,6 +241,13 @@ def plantilla_tienda(etiquetas: list[str], descripcion: str | None = None) -> st
     así que nunca queda un marcador sin sustituir.
     """
     plantilla = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+    if intenciones.V1_HABILITADA:
+        plantilla = plantilla.replace(
+            '<html lang="es"', f'<html lang="es" data-pedidos="1" data-politica="{html.escape(VERSION_PRIVACIDAD)}"'
+        ).replace(
+            '<script src="/static/js/tienda.js">',
+            '<script src="/static/js/intentos.js"></script>\n  <script src="/static/js/tienda.js">',
+        ).replace('id="btn-finalizar"', 'id="btn-finalizar" disabled')
     plantilla = re.sub(
         r"(<span data-plazo-reserva>)[^<]*(</span>)",
         lambda m: f"{m.group(1)}{html.escape(plazo_reserva())}{m.group(2)}",

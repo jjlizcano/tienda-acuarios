@@ -1,6 +1,7 @@
 "use strict";
 
 const CLAVE_CARRITO = "acuarios.carrito";
+const usaV1 = document.documentElement.hasAttribute("data-pedidos");
 
 const estado = {
   categoria: "",
@@ -10,7 +11,7 @@ const estado = {
   categorias: null, // nombres, de /api/categorias
   conProductos: null, // nombres con algún producto, de la primera carga completa (RF-31 CA3)
   // id -> { id, nombre, precio, stock, imagen_url, cantidad }
-  carrito: cargarCarrito(),
+  carrito: usaV1 ? {} : cargarCarrito(),
   whatsapp: "", // número de la tienda (RF-14), solo dígitos; vacío si no está configurado
   configuracion: null, // respuesta de /api/configuracion, para el pie de página (RF-24)
   // Con un pedido en camino, lo enviado: id -> { cantidad, stock al enviar }. Si no, null (RF-9 CA8).
@@ -45,6 +46,7 @@ function guardarCarrito() {
 }
 
 function agregarAlCarrito(producto) {
+  if (usaV1) return intentos.editar(producto, 1);
   const item = estado.carrito[producto.id];
   const actual = item?.cantidad ?? 0;
   // Con un pedido en camino, el stock puede venir ya descontado: entonces lo enviado no cuenta otra vez.
@@ -70,6 +72,7 @@ function cambiarCantidad(id, delta) {
     return;
   }
   const item = estado.carrito[id];
+  if (usaV1) return item && intentos.editar(item, delta);
   if (!item) return;
   const nueva = item.cantidad + delta;
   if (nueva <= 0) delete estado.carrito[id];
@@ -122,6 +125,10 @@ function renderCarrito() {
   $("contador-carrito").textContent = contarUnidades(itemsCarrito()); // nunca la compra directa
   $("subtotal").textContent = cop(subtotal);
   $("btn-finalizar").disabled = estado.enviando || contarUnidades(items) === 0;
+  if (usaV1) {
+    $("btn-finalizar").disabled ||= !intentos.permite(items);
+    intentos.pintar();
+  }
   $("texto-finalizar").textContent = estado.enviando ? "Guardando pedido…" : "Finalizar pedido por WhatsApp";
   pintarInsignias();
   pintarEnCarrito();
@@ -138,6 +145,7 @@ function renderCarrito() {
       <div class="min-w-0 flex-1">
         <p class="truncate text-sm font-semibold">${escaparHTML(i.nombre)}</p>
         <p class="meta num text-xs">${cop(i.precio)} c/u</p>
+        ${usaV1 && i.cantidad > topeDirecta(i) ? '<strong role="alert">Sin disponibilidad suficiente. Ajusta o elimina.</strong>' : ""}
         <div class="mt-2 flex items-center justify-between gap-2">
           <div class="cantidad">
             <button type="button" data-accion="restar" data-id="${i.id}" aria-label="Restar una unidad"
@@ -325,6 +333,7 @@ async function pedirProductos(consulta) {
   try {
     const productos = await api(`/api/productos?${consulta}`);
     // Aunque ya se haya pedido otra cosa, la carga completa sirve para saber qué categorías hay.
+    if (usaV1) return productos; // Solo el catálogo vigente repinta las categorías.
     if (completa && !estado.conProductos) {
       estado.conProductos = new Set(productos.map((p) => p.categoria));
       pintarCategorias();
@@ -345,7 +354,8 @@ async function cargarProductos() {
   const completa = !consulta;
   // Lo que le falte a la barra se vuelve a pedir, también si se reintenta o se busca con un filtro.
   if (!estado.categorias) cargarCategorias();
-  if (!completa && !estado.conProductos && !completasEnCurso) pedirProductos("").catch(() => {});
+  if (!completa && usaV1) intentos.completarCatalogo();
+  else if (!completa && !estado.conProductos && !completasEnCurso) pedirProductos("").catch(() => {});
   // Al filtrar o buscar se conserva lo que ya se ve hasta que llegue lo nuevo (RF-31 CA1).
   if (!estado.cargado) $("catalogo").innerHTML = HTML_ESQUELETO.repeat(8);
   try {
@@ -353,7 +363,8 @@ async function cargarProductos() {
     if (id !== peticionActual) return; // llegó una respuesta más nueva
     estado.productos = productos;
     estado.cargado = true;
-    sincronizarCarrito(productos, completa);
+    if (!usaV1) sincronizarCarrito(productos, completa);
+    else if (completa) intentos.catalogo(productos);
     renderCatalogo();
     prepararFicha();
     mostrarSalida(!productos.length && !completa ? "ver-todos" : null);
@@ -1118,6 +1129,7 @@ function pintarConfirmacion() {
     </li>`).join("");
   $("confirmacion-total").textContent = cop(pedido.total);
   $("confirmacion-whatsapp").href = pedido.whatsapp_url;
+  if (usaV1) $("confirmacion-whatsapp").textContent = intentos.destino(pedido);
   const enFicha = directa && productoEnDetalle?.id === estado.idDirecta; // sin la ficha no se sabe qué queda
   $("confirmacion-otra").classList.toggle("hidden", !enFicha || productoEnDetalle.stock <= 0);
 }
@@ -1169,6 +1181,7 @@ async function finalizarPedido(evento) {
 
   // Se abre la pestaña antes del fetch para que el navegador no la bloquee como popup. Si aun así la
   // bloquea (null), la tienda no navega: el cliente usa el enlace de la confirmación.
+  if (usaV1) return intentos.enviar(form, items, directa);
   const ventana = window.open("", "_blank");
   estado.enviando = Object.fromEntries(pedidos.map((i) => [i.id, { cantidad: i.cantidad, stock: i.stock }]));
   renderCarrito();
@@ -1324,7 +1337,8 @@ window.addEventListener("popstate", (e) => {
   else ocultarDetalle(animar);
 });
 
+if (usaV1) intentos.iniciar();
 renderCarrito();
 cargarConfiguracion().catch(() => {});
-cargarProductos();
+if (!usaV1) cargarProductos();
 if (idProductoEnRuta() !== null) abrirDetalle(idProductoEnRuta(), false, false); // entrada directa
