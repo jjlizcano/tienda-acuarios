@@ -414,8 +414,14 @@ def test_la_documentacion_de_la_api_sigue_generandose(client):
     assert client.get("/openapi.json").status_code == 200
 
 
-@pytest.mark.parametrize("campo, maximo", [("nombre", 120), ("descripcion", 300)])
-def test_texto_demasiado_largo_de_un_producto(client, campo, maximo):
+@pytest.mark.parametrize(
+    "campo, maximo, esperado",
+    [
+        ("nombre", 120, "String should have at most 120 characters"),
+        ("descripcion", 2000, "La descripción del producto admite hasta 2.000 caracteres y tiene 2.001"),  # RF-35 CA1
+    ],
+)
+def test_texto_demasiado_largo_de_un_producto(client, campo, maximo, esperado):
     nuevo = {"nombre": "Nuevo", "categoria_id": 1, "descripcion": "x", "precio": 1, "stock": 1}
     largo = "a" * (maximo + 1)
     antes = client.get("/api/productos/1").json()
@@ -426,7 +432,7 @@ def test_texto_demasiado_largo_de_un_producto(client, campo, maximo):
         assert r.status_code == 422
         error = r.json()["detail"][0]
         assert error["type"] == "string_too_long"
-        assert error["msg"] == f"String should have at most {maximo} characters"
+        assert error["msg"] == esperado
     assert client.get("/api/productos/1").json() == antes
     # Los espacios de los extremos se recortan antes de medir.
     justo = f"  {'a' * maximo}  "

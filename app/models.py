@@ -39,7 +39,8 @@ class Producto(Base):
     categoria_id: Mapped[int] = mapped_column(
         ForeignKey("categorias.id", name="fk_productos_categoria_id"), index=True
     )
-    descripcion: Mapped[str] = mapped_column(String(300))
+    # RF-35: la primera línea es el resumen; lo que sigue, la descripción completa.
+    descripcion: Mapped[str] = mapped_column(String(2000))
     precio: Mapped[int] = mapped_column(Integer)  # COP, sin decimales
     stock: Mapped[int] = mapped_column(Integer, default=0)
     imagen_url: Mapped[str] = mapped_column(String(500))
