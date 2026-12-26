@@ -111,6 +111,9 @@ def test_rf16_fotos_cuadradas_sin_recorte_sobre_fondo_neutro(client):
     assert "aspect-ratio: 1 / 1" in contenedor and "padding:" in contenedor
     assert "background: var(--color-fondo-imagen)" in contenedor
     assert "object-fit: contain" in regla(app, ".imagen-producto > img")
+    # Fila y columna acotadas, en la tarjeta y en la ficha: sin ellas, una foto vertical se sale del marco.
+    for marco in (".imagen-producto", ".foto-capa"):
+        assert "grid-template: minmax(0, 1fr) / minmax(0, 1fr);" in regla(app, marco)
     assert "--color-fondo-imagen: #F1F5F9" in texto(client, HOJAS[0])
     assert "object-fit: cover" not in app
 
@@ -252,10 +255,14 @@ def test_rf9_agregar_al_carrito_respeta_el_stock(client):
     inicio = tienda.index("function agregarAlCarrito(")
     agregar = tienda[inicio : tienda.index("\n}", inicio)]
 
+    assert "  const actual = item?.cantidad ?? 0;\n" in agregar
+    # Sin un pedido en camino no se descuenta nada: `actual` se compara entero (RF-9 CA8).
+    assert "  const enviado = estado.enviando?.[producto.id];\n  const descontado = enviado && " in agregar
+    # Solo una compra directa en camino cuenta aparte: no está en el carrito (RF-34).
+    assert "  const aparte = enviado && estado.directa ? enviado.cantidad : 0;" in agregar
     # Con el stock completo en el carrito avisa y sale, justo antes de sumar la unidad (RF-9 CA2).
     assert (
-        "  const actual = item?.cantidad ?? 0;\n"
-        "  if (actual >= producto.stock) {\n"
+        "  if (actual + aparte - (descontado ? enviado.cantidad : 0) >= producto.stock) {\n"
         '    mostrarToast(`Solo hay ${producto.stock} unidades de ${producto.nombre}`, "error");\n'
         "    return;\n"
         "  }\n"
@@ -312,7 +319,7 @@ def test_rf18_estilos_de_la_transicion_de_la_galeria(client):
 
     capa = regla(app, ".foto-capa")
     assert "transition: opacity 250ms ease" in capa and "grid-area: 1 / 1" in capa
-    assert "grid-template: minmax(0, 1fr) / minmax(0, 1fr)" in regla(app, "#galeria-foto")
+    assert "grid-template: minmax(0, 1fr) / minmax(0, 1fr)" in regla(app, ".foto-capa")
     assert "object-fit: contain" in regla(app, ".foto-capa > img")
     assert "opacity: 0" in regla(app, ".foto-entrante, .foto-saliente")
     assert re.search(r"@media \(prefers-reduced-motion: reduce\) \{\s*\.foto-capa \{ transition: none; \}", app)
@@ -354,7 +361,9 @@ def test_rf21_detalle_en_pantallas_bajas(client):
     # Un único bloqueo del fondo, en <html>, para el carrito y el detalle.
     assert "function actualizarBloqueoFondo" in tienda
     assert tienda.count("actualizarBloqueoFondo();") == 3
-    assert 'document.documentElement.classList.toggle("overflow-hidden"' in tienda
+    # Con estilo propio y no con una clase de Tailwind, que rehacía sus estilos en la primera apertura (RF-30).
+    assert 'document.documentElement.style.overflow = carritoAbierto || detalleAbierto() ? "hidden" : "";' in tienda
+    assert '"overflow-hidden"' not in tienda
     assert "document.body.classList" not in tienda
     # Cada apertura empieza arriba (sin esto, el panel conserva el desplazamiento anterior).
     assert '$("detalle-contenido").scrollTop = 0;' in tienda
@@ -365,8 +374,9 @@ def test_rf13_los_botones_de_la_ficha_llevan_icono(client):
     ficha = tienda[tienda.index("function renderDetalle(") : tienda.index("async function compartirProducto(")]
 
     assert '${agotado ? "Agotado" : `${SVG_CARRITO}Agregar al carrito`}' in ficha  # agotado, sin icono
-    assert "${SVG_COMPARTIR}Compartir</button>" in ficha
-    assert "${SVG_WHATSAPP}<span>Preguntar por WhatsApp</span>" in ficha
+    # En el HTML, WhatsApp va antes que Compartir: el teclado sigue el orden que se ve.
+    whatsapp = ficha.index("${SVG_WHATSAPP}<span>Preguntar por WhatsApp</span>")
+    assert ficha.index('class="acciones-ficha"') < whatsapp < ficha.index("${SVG_COMPARTIR}Compartir</button>")
     # Ningún icono se anuncia a los lectores de pantalla.
     for nombre in ("SVG_CARRITO", "SVG_COMPARTIR", "SVG_WHATSAPP"):
         icono = re.search(rf"const {nombre} = `(<svg[^>]*>)", tienda).group(1)
@@ -374,9 +384,12 @@ def test_rf13_los_botones_de_la_ficha_llevan_icono(client):
     app = texto(client, HOJAS[1])
     assert "flex: none" in regla(app, ".btn > svg")
     # A 320 px, "Preguntar por WhatsApp" cabe en 2 líneas y el texto no separa el icono.
-    assert 'class="acciones-ficha grid gap-2"' in ficha  # sin grid-cols-2, que ganaría a la hoja
-    # Con la letra al 200 % las columnas (en rem) no caben y los botones se apilan, sin salirse.
-    assert "minmax(min(100%, 7.5rem), 1fr)" in regla(app, ".acciones-ficha")
-    assert "padding-inline: 0.25rem" in regla(app, ".acciones-ficha > .btn")
-    assert "width: 1.125rem" in regla(app, ".acciones-ficha > .btn > svg")
-    assert "max-width: 7em" in regla(app, ".acciones-ficha > .btn > span")
+    assert "max-width: 7em; text-align: left" in regla(app, ".acciones-ficha > .btn > span")
+    assert "@media (max-width: 359px) {\n    .acciones-ficha > .btn { flex-basis: 6.5rem; }" in app
+    assert ".acciones-ficha > .btn:first-child { flex-basis: 8.25rem; }" in app
+    # Con la letra al 200 % el ancho de partida (en rem) no cabe dos veces y se apilan, sin salirse.
+    assert "flex-wrap: wrap" in regla(app, ".acciones-ficha")
+    assert "flex: 1 1 7.25rem" in regla(app, ".acciones-ficha > .btn")
+    # Icono de 20 px y 8 px de separación, los de cualquier botón.
+    assert "width: 1.25rem; height: 1.25rem" in regla(app, ".btn > svg") and "gap: var(--esp-2)" in regla(app, ".btn")
+    assert ".acciones-ficha > .btn > svg" not in app
