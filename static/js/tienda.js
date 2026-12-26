@@ -455,6 +455,7 @@ function marcarPiezas(piezas, techo = -Infinity) {
     cajas,
     techo: Math.max(techo, cajas.get("ficha-caja").top),
     esquinas: parseFloat(getComputedStyle(piezas["ficha-caja"]).borderTopLeftRadius),
+    foto: piezas["foto-producto"]?.src, // sin foto propia (un svg), undefined
   };
 }
 
@@ -558,6 +559,12 @@ function moverPiezas(desde, hasta) {
     const { left, top, width } = enTarjeta("ficha-caja", p);
     return { opacity: OPACIDAD_TARJETA[i], translate: `${left - caja.left}px ${top - caja.top}px`, width: `${width}px` };
   });
+
+  // Si se cierra viendo otra foto de la galería, también se relevan: una encima de la otra, se verían las dos.
+  if (tarjeta.foto !== ficha.foto) {
+    animar(`::view-transition-${deFicha}(foto-producto)`, (p, i) => ({ opacity: OPACIDAD_FICHA[i] }));
+    animar(`::view-transition-${deTarjeta}(foto-producto)`, (p, i) => ({ opacity: OPACIDAD_TARJETA[i] }));
+  }
 
   // Empiezan todas al final: con animate(), cada una recalculaba los estilos que había tocado la anterior.
   // Se cancelan al terminar, o contarían en la siguiente transición.

@@ -78,6 +78,15 @@ def test_la_foto_no_tapa_los_textos_de_la_ficha(js):
     assert "enFicha(nombre, RELEVO), p / RELEVO) : enFicha(nombre, p));" in mover
 
 
+def test_si_se_cierra_viendo_otra_foto_no_se_ven_las_dos(js):
+    """La nueva va encima de la anterior: con otra proporción, la de debajo asomaba."""
+    assert 'foto: piezas["foto-producto"]?.src,' in funcion(js, "marcarPiezas")
+    mover = funcion(js, "moverPiezas")
+    relevo = mover[mover.index("if (tarjeta.foto !== ficha.foto) {"):]
+    assert "`::view-transition-${deFicha}(foto-producto)`, (p, i) => ({ opacity: OPACIDAD_FICHA[i] })" in relevo
+    assert "`::view-transition-${deTarjeta}(foto-producto)`, (p, i) => ({ opacity: OPACIDAD_TARJETA[i] })" in relevo
+
+
 def test_no_se_ve_otra_copia_de_la_tarjeta(js, css):
     """Su sitio queda vacío mientras es la ficha, y vuelve a verse siempre que se cierra."""
     assert ".tarjeta[data-en-ficha] { visibility: hidden; }" in css
