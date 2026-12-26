@@ -111,6 +111,9 @@ def test_rf16_fotos_cuadradas_sin_recorte_sobre_fondo_neutro(client):
     assert "aspect-ratio: 1 / 1" in contenedor and "padding:" in contenedor
     assert "background: var(--color-fondo-imagen)" in contenedor
     assert "object-fit: contain" in regla(app, ".imagen-producto > img")
+    # Fila y columna acotadas, en la tarjeta y en la ficha: sin ellas, una foto vertical se sale del marco.
+    for marco in (".imagen-producto", ".foto-capa"):
+        assert "grid-template: minmax(0, 1fr) / minmax(0, 1fr);" in regla(app, marco)
     assert "--color-fondo-imagen: #F1F5F9" in texto(client, HOJAS[0])
     assert "object-fit: cover" not in app
 
@@ -312,7 +315,7 @@ def test_rf18_estilos_de_la_transicion_de_la_galeria(client):
 
     capa = regla(app, ".foto-capa")
     assert "transition: opacity 250ms ease" in capa and "grid-area: 1 / 1" in capa
-    assert "grid-template: minmax(0, 1fr) / minmax(0, 1fr)" in regla(app, "#galeria-foto")
+    assert "grid-template: minmax(0, 1fr) / minmax(0, 1fr)" in regla(app, ".foto-capa")
     assert "object-fit: contain" in regla(app, ".foto-capa > img")
     assert "opacity: 0" in regla(app, ".foto-entrante, .foto-saliente")
     assert re.search(r"@media \(prefers-reduced-motion: reduce\) \{\s*\.foto-capa \{ transition: none; \}", app)
@@ -354,7 +357,9 @@ def test_rf21_detalle_en_pantallas_bajas(client):
     # Un único bloqueo del fondo, en <html>, para el carrito y el detalle.
     assert "function actualizarBloqueoFondo" in tienda
     assert tienda.count("actualizarBloqueoFondo();") == 3
-    assert 'document.documentElement.classList.toggle("overflow-hidden"' in tienda
+    # Con estilo propio y no con una clase de Tailwind, que rehacía sus estilos en la primera apertura (RF-30).
+    assert 'document.documentElement.style.overflow = carritoAbierto || detalleAbierto() ? "hidden" : "";' in tienda
+    assert '"overflow-hidden"' not in tienda
     assert "document.body.classList" not in tienda
     # Cada apertura empieza arriba (sin esto, el panel conserva el desplazamiento anterior).
     assert '$("detalle-contenido").scrollTop = 0;' in tienda

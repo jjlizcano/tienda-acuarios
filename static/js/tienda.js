@@ -138,7 +138,9 @@ function abrirCarrito(abrir) {
     también body rompería el encabezado sticky. */
 function actualizarBloqueoFondo() {
   const carritoAbierto = !$("carrito").classList.contains("translate-x-full");
-  document.documentElement.classList.toggle("overflow-hidden", carritoAbierto || detalleAbierto());
+  // Sin clase de Tailwind: al verla por primera vez rehace sus estilos y recalcula toda la página, justo
+  // cuando se abre la primera ficha.
+  document.documentElement.style.overflow = carritoAbierto || detalleAbierto() ? "hidden" : "";
 }
 
 // ---------- Catálogo ----------
@@ -217,6 +219,7 @@ async function cargarProductos() {
     estado.cargado = true;
     sincronizarCarrito(productos, completa);
     renderCatalogo();
+    prepararFicha();
     mostrarSalida(!productos.length && !completa ? "ver-todos" : null);
   } catch (err) {
     if (id !== peticionActual) return;
@@ -336,8 +339,11 @@ function detalleAbierto() {
 
 // ---------- Transición de la tarjeta a la ficha (RF-30) ----------
 
+const DURACION_MS = 220; // nominal: con el arranque y el último cuadro no pasa de 300
+const CURVA = "cubic-bezier(.2, 0, 0, 1)";
 const LIMITE_TRANSICION_MS = 80; // si el navegador tarda más en empezar, se abre o cierra sin animar
 let transicion = null; // la que está en curso
+let movimientos = []; // los de moverPiezas
 let cambioPendiente = null; // el cambio de la ficha que aún espera a la transición
 
 function puedeAnimar() {
@@ -365,8 +371,10 @@ function terminarTransicion() {
   cambioPendiente?.();
   transicion?.skipTransition();
   transicion = null;
+  for (const movimiento of movimientos) movimiento.cancel();
+  movimientos = [];
   quitarNombres();
-  document.documentElement.classList.remove("transicion-ficha");
+  delete document.documentElement.dataset.ficha;
 }
 
 /** `marcar` nombra lo que se ve antes; `cambiar` toca el DOM y nombra lo que se ve después. */
@@ -376,7 +384,8 @@ function conTransicion(animar, marcar, cambiar) {
     cambiar(false);
     return;
   }
-  document.documentElement.classList.add("transicion-ficha");
+  // Un atributo y no una clase: Tailwind vigila las clases y revisa sus estilos con cada una nueva.
+  document.documentElement.dataset.ficha = fichaAbierta ? "abriendo" : "cerrando";
   marcar();
   let limite;
   const aplicar = () => {
@@ -399,57 +408,197 @@ function conTransicion(animar, marcar, cambiar) {
   });
 }
 
-/** Parte de la foto tapada por arriba (encabezado o borde de la ficha); null si no se ve nada. */
-function parteTapada(elemento, techo) {
-  const caja = elemento?.getBoundingClientRect();
-  if (!caja?.height || caja.bottom <= techo || caja.top >= innerHeight) return null;
-  return Math.max(0, techo - caja.top) / caja.height;
+/** La tarjeta del producto, si el filtro no la quitó y se ve algo de ella bajo el encabezado. */
+function tarjetaALaVista(id) {
+  const tarjeta = $("catalogo").querySelector(`[data-detalle="${id}"]`)?.closest(".tarjeta");
+  const caja = tarjeta?.getBoundingClientRect();
+  return caja && caja.bottom > bordeEncabezado() && caja.top < innerHeight ? tarjeta : null;
 }
 
-/** La foto de la tarjeta (si el filtro no la quitó), cuánto la tapa el encabezado y su botón. */
-function fotoDeTarjeta(id) {
-  const tarjeta = $("catalogo").querySelector(`[data-detalle="${id}"]`)?.closest(".tarjeta");
-  const foto = tarjeta?.querySelector(".imagen-producto");
-  const techo = document.querySelector(".cabecera").getBoundingClientRect().bottom;
-  const boton = tarjeta?.querySelector("[data-agregar]");
+function bordeEncabezado() {
+  return document.querySelector(".cabecera").getBoundingClientRect().bottom;
+}
+
+/**
+ * Lo que viaja con nombre propio; categoría, nombre, descripción, precio, botones y pie van dentro de la
+ * imagen de la caja. Los controles van aparte porque se ven encima de la foto.
+ */
+function piezasDeTarjeta(tarjeta) {
+  const pieza = (selector) => tarjeta.querySelector(selector);
   return {
-    foto,
-    tapada: parteTapada(foto, techo),
-    boton: boton?.getBoundingClientRect().top >= techo ? boton : null,
+    "ficha-caja": tarjeta,
+    "foto-fondo": pieza(".imagen-producto"),
+    "foto-producto": pieza(".imagen-producto :is(img, svg)"),
+    "tarjeta-boton": pieza("[data-agregar]"),
   };
 }
 
-function fotoDeFichaTapada() {
-  return parteTapada($("galeria-foto"), $("detalle-contenido").getBoundingClientRect().top);
+function piezasDeFicha() {
+  const pieza = (selector) => $("detalle-contenido").querySelector(selector);
+  return {
+    "ficha-caja": $("detalle-contenido"),
+    "foto-fondo": $("galeria-foto"),
+    "foto-producto": pieza("#galeria-foto > :last-child :is(img, svg)"),
+    "ficha-anterior": pieza('[data-galeria="-1"]'),
+    "ficha-siguiente": pieza('[data-galeria="1"]'),
+    "ficha-indicador": $("galeria-indicador"),
+    "ficha-cerrar": pieza("[data-cerrar-detalle]"),
+  };
 }
 
-/** El recorte de la foto en movimiento pasa de lo tapado al salir a lo tapado al llegar. */
-function fijarRecorte(desde, hasta) {
-  const estilo = document.documentElement.style;
-  estilo.setProperty("--recorte-desde", `${desde * 100}%`);
-  estilo.setProperty("--recorte-hasta", `${hasta * 100}%`);
+/** Nombra las piezas y devuelve dónde está cada una y desde qué altura se ve la caja (`techo`). */
+function marcarPiezas(piezas, techo = -Infinity) {
+  const visibles = Object.entries(piezas).filter(([, elemento]) => elemento?.getClientRects().length);
+  const cajas = new Map(visibles.map(([nombre, elemento]) => [nombre, elemento.getBoundingClientRect()]));
+  for (const [nombre, elemento] of visibles) nombrar(elemento, nombre);
+  return {
+    cajas,
+    techo: Math.max(techo, cajas.get("ficha-caja").top),
+    esquinas: parseFloat(getComputedStyle(piezas["ficha-caja"]).borderTopLeftRadius),
+    foto: piezas["foto-producto"]?.src, // sin foto propia (un svg), undefined
+  };
 }
 
-/** Muestra la ficha ya pintada con `productoEnDetalle`, haciendo crecer la foto de su tarjeta. */
+function marcarTarjeta(tarjeta) {
+  return marcarPiezas(piezasDeTarjeta(tarjeta), bordeEncabezado());
+}
+
+function marcarFicha() {
+  return marcarPiezas(piezasDeFicha());
+}
+
+// Tramos del recorrido, de 0 (la tarjeta) a 1 (la ficha). En RELEVO, dos veces, un contenido deja su sitio
+// al otro de golpe y a media opacidad: nunca se ven los dos ni la caja se queda solo con la foto.
+const RELEVO = 0.6;
+const PASOS = [0, 0.1, RELEVO, RELEVO, 0.9, 1];
+const OPACIDAD_TARJETA = [1, 1, 0.35, 0, 0, 0];
+const OPACIDAD_FICHA = [0, 0, 0, 0.35, 1, 1];
+
+/** `caja`, que está dentro de `marco`, cuando `marco` se mueve y se escala hasta ocupar el ancho de `nuevo`. */
+function llevarCon(caja, marco, nuevo) {
+  const escala = nuevo.width / marco.width;
+  return {
+    left: nuevo.left + (caja.left - marco.left) * escala,
+    top: nuevo.top + (caja.top - marco.top) * escala,
+    width: caja.width * escala,
+    height: caja.height * escala,
+  };
+}
+
+/**
+ * Mueve la caja, la foto y los controles, y cambia un contenido por el otro. El de la ficha crece con la
+ * caja; el de la tarjeta, con la foto. Mientras se ve el de la ficha, la foto ocupa justo su hueco en él:
+ * si fuera en línea recta, en escritorio taparía el borde de los textos.
+ */
+function moverPiezas(desde, hasta) {
+  const [tarjeta, ficha] = fichaAbierta ? [desde, hasta] : [hasta, desde];
+  const entre = (inicio, fin, p) => inicio + (fin - inicio) * p;
+  const mezclar = (a, b, p) => Object.fromEntries(
+    ["left", "top", "width", "height"].map((lado) => [lado, entre(a[lado], b[lado], p)]));
+  const [cajaTarjeta, cajaFicha] = [tarjeta, ficha].map((e) => e.cajas.get("ficha-caja"));
+  // En el relevo la caja es al menos tan alta como el contenido de la tarjeta, o le cortaría el último renglón.
+  let altoRelevo = 0;
+  const cajaEn = (p) => {
+    const recta = mezclar(cajaTarjeta, cajaFicha, p);
+    const holgura = Math.max(0, altoRelevo - entre(cajaTarjeta.height, cajaFicha.height, RELEVO));
+    return { ...recta, height: recta.height + holgura * (p < RELEVO ? p / RELEVO : (1 - p) / (1 - RELEVO)) };
+  };
+  const enFicha = (nombre, p) => llevarCon(ficha.cajas.get(nombre), cajaFicha, cajaEn(p));
+  const viajeEn = (nombre, p) => (p < RELEVO
+    ? mezclar(tarjeta.cajas.get(nombre), enFicha(nombre, RELEVO), p / RELEVO) : enFicha(nombre, p));
+  const enTarjeta = (nombre, p) => llevarCon(tarjeta.cajas.get(nombre), tarjeta.cajas.get("foto-fondo"), viajeEn("foto-fondo", p));
+  const relevo = enTarjeta("ficha-caja", RELEVO);
+  altoRelevo = relevo.top + relevo.height - cajaEn(RELEVO).top;
+
+  const efectos = [];
+  const animar = (pseudoElement, cuadroEn) => {
+    const cuadros = PASOS.map((p, i) => {
+      const offset = fichaAbierta ? p : 1 - p;
+      // outline-offset no se ve: obliga a que todo vaya por el hilo principal (tiene que cambiar de verdad, o
+      // el navegador lo ignora). Con unas piezas en el compositor, en un equipo cargado se separarían de la
+      // caja y los dos contenidos se verían a la vez.
+      return { offset, outlineOffset: `${offset}px`, ...cuadroEn(p, i, offset === 1) };
+    });
+    efectos.push(new KeyframeEffect(document.documentElement, fichaAbierta ? cuadros : cuadros.reverse(), {
+      duration: DURACION_MS, easing: CURVA, fill: "both", pseudoElement,
+    }));
+  };
+
+  for (const nombre of new Set([...desde.cajas.keys(), ...hasta.cajas.keys()])) {
+    const [enUna, enOtra] = [tarjeta, ficha].map((e) => e.cajas.has(nombre));
+    const propia = hasta.cajas.get(nombre) ?? desde.cajas.get(nombre);
+    const sitioEn = nombre === "ficha-caja" ? cajaEn : (p) => (enUna && enOtra ? viajeEn : enUna ? enTarjeta : enFicha)(nombre, p);
+    // Si el encabezado tapa parte de la caja, se recorta todo lo que lleva: la X no sale por encima de ella.
+    const tapada = tarjeta.techo > cajaTarjeta.top + 0.5 || [desde, hasta].some(({ cajas, techo }) =>
+      cajas.get(nombre)?.top < techo - 0.5 || cajas.get(nombre)?.bottom > cajas.get("ficha-caja").bottom + 0.5);
+    animar(`::view-transition-group(${nombre})`, (p, i, ultimo) => {
+      const { left, top, width, height } = sitioEn(p);
+      const cuadro = {};
+      // Sin último cuadro si termina en su sitio: así sigue a lo que cambie entretanto (un precio nuevo).
+      if (!ultimo || !hasta.cajas.has(nombre)) {
+        Object.assign(cuadro, {
+          translate: `${left - propia.left}px ${top - propia.top}px`, width: `${width}px`, height: `${height}px`,
+        });
+      }
+      if (enUna !== enOtra) cuadro.opacity = (enUna ? OPACIDAD_TARJETA : OPACIDAD_FICHA)[i];
+      if (tapada) {
+        const arriba = entre(tarjeta.techo, ficha.techo, p) - top;
+        const caja = cajaEn(p);
+        const abajo = top + height - caja.top - caja.height;
+        cuadro.clipPath = `inset(${arriba}px -40px ${abajo - (nombre === "ficha-caja" ? 40 : 0)}px)`; // 40: la sombra
+      }
+      if (nombre === "ficha-caja") cuadro.borderRadius = `${entre(tarjeta.esquinas, ficha.esquinas, p)}px`;
+      return cuadro;
+    });
+  }
+
+  const [deTarjeta, deFicha] = fichaAbierta ? ["old", "new"] : ["new", "old"];
+  animar(`::view-transition-${deFicha}(ficha-caja)`, (p, i) => ({ opacity: OPACIDAD_FICHA[i] }));
+  animar(`::view-transition-${deTarjeta}(ficha-caja)`, (p, i) => {
+    const caja = cajaEn(p);
+    const { left, top, width } = enTarjeta("ficha-caja", p);
+    return { opacity: OPACIDAD_TARJETA[i], translate: `${left - caja.left}px ${top - caja.top}px`, width: `${width}px` };
+  });
+
+  // Si se cierra viendo otra foto de la galería, también se relevan: una encima de la otra, se verían las dos.
+  if (tarjeta.foto !== ficha.foto) {
+    animar(`::view-transition-${deFicha}(foto-producto)`, (p, i) => ({ opacity: OPACIDAD_FICHA[i] }));
+    animar(`::view-transition-${deTarjeta}(foto-producto)`, (p, i) => ({ opacity: OPACIDAD_TARJETA[i] }));
+  }
+
+  // Empiezan todas al final: con animate(), cada una recalculaba los estilos que había tocado la anterior.
+  // Se cancelan al terminar, o contarían en la siguiente transición.
+  movimientos = efectos.map((efecto) => new Animation(efecto));
+  for (const movimiento of movimientos) movimiento.play();
+}
+
+/** Mientras la ficha está abierta, el sitio de su tarjeta queda vacío: la tarjeta es la ficha (RF-30 CA1). */
+function soltarTarjeta() {
+  document.querySelector(".tarjeta[data-en-ficha]")?.removeAttribute("data-en-ficha");
+}
+
+/** Muestra la ficha ya pintada con `productoEnDetalle`, haciendo crecer su tarjeta. */
 function mostrarDetalle(animar) {
   const id = productoEnDetalle.id;
   let tarjeta;
+  let desde;
   fichaAbierta = true;
   document.title = `${productoEnDetalle.nombre} · Acuaviver`;
   conTransicion(animar, () => {
-    tarjeta = fotoDeTarjeta(id);
-    if (tarjeta.tapada === null) return;
-    nombrar(tarjeta.foto, "foto-producto");
-    nombrar(tarjeta.boton, "tarjeta-boton"); // va sobre la foto: sin nombre, esta lo taparía de golpe
+    tarjeta = tarjetaALaVista(id);
+    if (!tarjeta) return;
+    desde = marcarTarjeta(tarjeta);
   }, (animado) => {
     quitarNombres();
+    soltarTarjeta();
     $("detalle").classList.replace("hidden", "flex");
     actualizarBloqueoFondo();
     $("detalle-contenido").scrollTop = 0; // la X es sticky: enfocarla ya no devuelve el panel arriba
     $("detalle-contenido").querySelector("[data-cerrar-detalle]").focus();
-    if (!animado || tarjeta.tapada === null) return;
-    nombrar($("galeria-foto"), "foto-producto");
-    fijarRecorte(tarjeta.tapada, 0);
+    if (!animado || !tarjeta) return;
+    tarjeta.dataset.enFicha = "";
+    const hasta = marcarFicha();
+    transicion?.ready.then(() => moverPiezas(desde, hasta), () => {});
     // Sin decodificar, la foto de la ficha podría salir en blanco; se espera poco.
     const foto = $("galeria-foto").querySelector("img");
     return foto && Promise.race([foto.decode().catch(() => {}), new Promise((listo) => setTimeout(listo, 50))]);
@@ -539,23 +688,23 @@ function ocultarDetalle(animar = true) {
   const id = productoEnDetalle?.id;
   const animarCierre = animar && fichaAbierta;
   let tarjeta;
-  let tapada = null; // de la foto de la ficha; null: la ficha solo se desvanece
+  let desde;
   fichaAbierta = false;
   productoEnDetalle = null;
   document.title = TITULO_TIENDA;
   conTransicion(animarCierre, () => {
-    tarjeta = fotoDeTarjeta(id);
-    if (tarjeta.tapada === null) return;
-    tapada = fotoDeFichaTapada();
-    if (tapada !== null) nombrar($("galeria-foto"), "foto-producto");
+    tarjeta = tarjetaALaVista(id);
+    if (!tarjeta) return;
+    tarjeta.dataset.enFicha = ""; // si se entró directo, aún se ve detrás de la ficha
+    desde = marcarFicha();
   }, (animado) => {
     quitarNombres();
+    soltarTarjeta();
     $("detalle").classList.replace("flex", "hidden");
     actualizarBloqueoFondo();
-    if (!animado || tapada === null) return;
-    nombrar(tarjeta.foto, "foto-producto");
-    nombrar(tarjeta.boton, "tarjeta-boton");
-    fijarRecorte(tapada, tarjeta.tapada);
+    if (!animado || !tarjeta) return;
+    const hasta = marcarTarjeta(tarjeta);
+    transicion?.ready.then(() => moverPiezas(desde, hasta), () => {});
   });
 }
 
@@ -705,6 +854,20 @@ function renderDetalle(destino = $("detalle-contenido")) {
       ${pie && `<div class="pie-grupos">${pie}</div>`}
       ${document.querySelector("#pie .pie-legal").outerHTML}
     </footer>`;
+}
+
+let fichaPreparada = false;
+
+/**
+ * Pinta una vez la ficha, oculta y sin foto, con el primer catálogo: Tailwind crea los estilos al ver las
+ * clases, y si lo hiciera al abrirla, la primera apertura saldría tarde y con la ficha a medio maquetar.
+ */
+function prepararFicha() {
+  if (fichaPreparada || productoEnDetalle || !estado.productos.length) return;
+  fichaPreparada = true;
+  productoEnDetalle = { ...estado.productos[0], imagen_url: "", imagenes: [] };
+  renderDetalle();
+  productoEnDetalle = null;
 }
 
 /** En el celular abre el menú nativo de compartir; si no existe, copia el enlace. */

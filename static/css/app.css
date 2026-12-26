@@ -296,6 +296,7 @@
      radio interior = 14 px de la tarjeta − 8 px de margen. */
   .imagen-producto {
     display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr); /* sin él, una foto vertical estira la fila y se sale del marco */
     place-items: center;
     aspect-ratio: 1 / 1;
     padding: var(--esp-3);
@@ -308,10 +309,10 @@
 
   /* Desvanecimiento cruzado de la galería del detalle (RF-18 CA6): las capas se apilan en la
      misma celda, así que el contenedor 1:1 no cambia de tamaño. */
-  #galeria-foto { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
   .foto-capa {
     grid-area: 1 / 1;
     display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
     place-items: center;
     width: 100%;
     height: 100%;
@@ -457,22 +458,38 @@
 
   .cerrar-flotante { background: var(--color-superficie); border: var(--borde); }
 
-  /* De la tarjeta a la ficha (RF-30): la foto (foto-producto, nombrada por tienda.js) va de un sitio
-     al otro y el resto se funde. Mientras dura, la página no recibe clics: máximo 300 ms. */
-  ::view-transition-group(*) {
-    animation-duration: 280ms;
-    animation-timing-function: cubic-bezier(.2, 0, 0, 1);
+  /* De la tarjeta a la ficha (RF-30): la tarjeta (ficha-caja) crece hasta ser la ficha y su foto va de un
+     sitio al otro; los textos y botones de una se desvanecen y los de la otra aparecen ya en su sitio.
+     Mientras dura, la página no recibe clics: máximo 300 ms. */
+  /* El movimiento lo pone moverPiezas; solo se funde el fondo. "none" entero, y no solo el nombre: sin
+     lo que cada imagen hereda de su grupo, cada cuadro cuesta la mitad de calcular. La foto nueva va
+     encima de la anterior: suele ser la misma, y si no, moverPiezas las releva. */
+  ::view-transition-group(*), ::view-transition-image-pair(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none; }
+  ::view-transition-old(root), ::view-transition-new(root) { animation: revert; animation-duration: 200ms; animation-fill-mode: both; }
+  ::view-transition-group(foto-fondo), ::view-transition-group(foto-producto) { z-index: 1; }
+  ::view-transition-group(tarjeta-boton), ::view-transition-group(ficha-anterior), ::view-transition-group(ficha-siguiente),
+  ::view-transition-group(ficha-indicador), ::view-transition-group(ficha-cerrar), ::view-transition-group(aviso) { z-index: 2; }
+
+  /* La caja la pinta la transición, sin estirar borde ni esquinas, y recorta los dos contenidos. */
+  ::view-transition-group(ficha-caja) { border-radius: var(--radio-lg); box-shadow: var(--sombra-flotante); }
+  ::view-transition-image-pair(ficha-caja) {
+    overflow: hidden;
+    border-radius: inherit;
+    background: var(--color-superficie);
+    outline: var(--borde);
+    outline-offset: -1px;
   }
-  ::view-transition-old(*), ::view-transition-new(*) { animation-duration: 200ms; }
-  ::view-transition-old(foto-producto), ::view-transition-new(foto-producto) { animation-duration: 280ms; }
-  /* Lo que tapa el encabezado (o el borde de la ficha) no salta por encima de él. */
-  ::view-transition-image-pair(foto-producto) { animation: recorte-foto 280ms cubic-bezier(.2, 0, 0, 1) both; }
-  /* Lo que va encima de la foto necesita nombre propio, o la foto en movimiento lo taparía. */
-  .transicion-ficha .cerrar-flotante { view-transition-name: ficha-cerrar; }
-  .transicion-ficha [data-galeria="-1"] { view-transition-name: ficha-anterior; }
-  .transicion-ficha [data-galeria="1"] { view-transition-name: ficha-siguiente; }
-  .transicion-ficha #galeria-indicador { view-transition-name: ficha-indicador; }
-  .transicion-ficha #toast:not(.opacity-0) { view-transition-name: aviso; }
+  /* Cada contenido, a lo ancho y pegado arriba, sin deformarse. Su opacidad también la pone moverPiezas. */
+  ::view-transition-old(ficha-caja), ::view-transition-new(ficha-caja) {
+    inset: 0 auto auto 0;
+    width: 100%;
+    height: auto;
+    clip-path: inset(2px round var(--radio-lg)); /* sin su borde ni su sombra, que se verían dentro de la caja */
+  }
+
+  [data-ficha] #toast:not(.opacity-0) { view-transition-name: aviso; }
+
+  .tarjeta[data-en-ficha] { visibility: hidden; } /* su sitio queda vacío mientras es la ficha */
 
   /* Confirmación de la eliminación definitiva (RF-20). */
   .dialogo-eliminar {
@@ -806,8 +823,3 @@
    Van fuera de las capas para ganar a la utilidad que genera Tailwind. */
 #toast.border-cyan-800\/60 { border-color: var(--color-borde-fuerte); }
 #toast.border-rose-700\/60 { border-color: var(--color-peligro); color: var(--color-peligro); }
-
-@keyframes recorte-foto {
-  from { clip-path: inset(var(--recorte-desde, 0%) 0 0 0); }
-  to { clip-path: inset(var(--recorte-hasta, 0%) 0 0 0); }
-}
