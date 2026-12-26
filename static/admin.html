@@ -85,10 +85,13 @@
           <span class="etiqueta-campo">Categoría</span>
           <select name="categoria_id" id="select-categoria" required class="campo"></select>
         </label>
-        <label class="block sm:col-span-2">
-          <span class="etiqueta-campo">Descripción</span>
-          <input name="descripcion" required maxlength="300" class="campo">
-        </label>
+        <div class="sm:col-span-2" data-descripcion>
+          <label for="descripcion-nueva" class="etiqueta-campo">Descripción</label>
+          <p id="descripcion-nueva-ayuda" class="meta mb-2 text-sm">El primer párrafo es el resumen que se ve junto al precio. Lo que escribas después de un salto de línea sale abajo, en "Descripción del producto".</p>
+          <textarea name="descripcion" id="descripcion-nueva" required rows="6" class="campo" aria-describedby="descripcion-nueva-ayuda descripcion-nueva-cuenta descripcion-nueva-aviso"></textarea>
+          <p id="descripcion-nueva-cuenta" data-cuenta class="meta num mt-1 text-sm"></p>
+          <p id="descripcion-nueva-aviso" data-aviso role="status" class="aviso-descripcion text-sm"></p>
+        </div>
         <label class="block">
           <span class="etiqueta-campo">Precio (COP)</span>
           <input name="precio" type="number" required min="1" step="1" class="campo">
@@ -214,10 +217,13 @@
           <span class="etiqueta-campo">Nombre</span>
           <input name="nombre" required minlength="2" maxlength="120" class="campo">
         </label>
-        <label class="block sm:col-span-2">
-          <span class="etiqueta-campo">Descripción</span>
-          <textarea name="descripcion" required maxlength="300" rows="3" class="campo"></textarea>
-        </label>
+        <div class="sm:col-span-2" data-descripcion>
+          <label for="descripcion-editar" class="etiqueta-campo">Descripción</label>
+          <p id="descripcion-editar-ayuda" class="meta mb-2 text-sm">El primer párrafo es el resumen que se ve junto al precio. Lo que escribas después de un salto de línea sale abajo, en "Descripción del producto".</p>
+          <textarea name="descripcion" id="descripcion-editar" required rows="6" class="campo" aria-describedby="descripcion-editar-ayuda descripcion-editar-cuenta descripcion-editar-aviso"></textarea>
+          <p id="descripcion-editar-cuenta" data-cuenta class="meta num mt-1 text-sm"></p>
+          <p id="descripcion-editar-aviso" data-aviso role="status" class="aviso-descripcion text-sm"></p>
+        </div>
         <label class="block sm:col-span-2">
           <span class="etiqueta-campo">Categoría</span>
           <select name="categoria_id" required class="campo"></select>

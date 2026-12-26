@@ -185,6 +185,10 @@
     color: var(--color-peligro);
   }
 
+  /* Aviso del largo de la descripción (RF-35): siempre en la página, vacío cuando no hay nada que avisar. */
+  .aviso-descripcion { font-weight: 600; }
+  .aviso-descripcion:not(:empty) { margin-top: var(--esp-1); }
+
   /* Aviso de que un dato se publica (RF-24 CA6) */
   .aviso-publico {
     background: var(--color-fondo);

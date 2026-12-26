@@ -773,6 +773,41 @@ window.addEventListener("keydown", (e) => {
   terminarArrastre(false);
 }, true);
 
+// ---------- Descripción en dos partes (RF-35): alta y edición ----------
+
+const MAX_DESCRIPCION = 2000; // igual que en app/schemas.py
+const MAX_RESUMEN = 95; // más caracteres ocupan más de 2 líneas en la ficha
+
+/**
+ * Cuenta lo que se guardaría: sin espacios ni líneas vacías en los extremos y por caracteres, no por
+ * unidades UTF-16 (un emoji cuenta 1, como en el servidor). El cuadro no lleva `maxlength`, que
+ * cortaría en silencio un texto pegado.
+ */
+function actualizarCuentaDescripcion(campo) {
+  const texto = campo.value.trim();
+  const total = [...texto].length;
+  const resumen = [...texto.split("\n")[0].trim()].length;
+  const miles = (n) => n.toLocaleString("es-CO", { useGrouping: "always" });
+  const caja = campo.closest("[data-descripcion]");
+  caja.querySelector("[data-cuenta]").textContent =
+    `Primer párrafo: ${miles(resumen)} ${resumen === 1 ? "carácter" : "caracteres"} · Total: ${miles(total)} de ${miles(MAX_DESCRIPCION)}`;
+  // Sin cifras y solo si cambia: el lector de pantalla lo lee al pasar el límite, no en cada tecla.
+  const avisos = [];
+  if (resumen > MAX_RESUMEN) avisos.push(`El primer párrafo pasa de ${MAX_RESUMEN} caracteres: ocupará más de 2 líneas en la ficha.${total > MAX_DESCRIPCION ? "" : " Puedes guardarlo así."}`);
+  if (total > MAX_DESCRIPCION) avisos.push(`La descripción pasa de ${miles(MAX_DESCRIPCION)} caracteres: acórtala para poder guardar.`);
+  const aviso = caja.querySelector("[data-aviso]");
+  if (aviso.textContent !== avisos.join(" ")) aviso.textContent = avisos.join(" ");
+  aviso.classList.toggle("agotado", total > MAX_DESCRIPCION);
+}
+
+for (const id of ["form-nuevo", "form-editar"]) {
+  const campo = $(id).elements.descripcion;
+  campo.addEventListener("input", () => actualizarCuentaDescripcion(campo));
+  // "reset" llega antes de que el formulario se vacíe.
+  $(id).addEventListener("reset", () => setTimeout(() => actualizarCuentaDescripcion(campo)));
+  actualizarCuentaDescripcion(campo);
+}
+
 // ---------- Diálogo de edición de un producto (RF-22) y sus fotos ----------
 
 const CAMPOS_EDITABLES = ["nombre", "descripcion", "categoria_id", "precio", "stock"];
@@ -815,7 +850,9 @@ function abrirEdicion(id, desdeFoto = false) {
   const campos = $("form-editar").elements;
   campos.categoria_id.innerHTML = opcionesCategorias(p.categoria_id);
   for (const nombre of CAMPOS_EDITABLES) campos[nombre].value = p[nombre];
+  // Se lee del formulario: el cuadro de texto normaliza los saltos de línea, y eso no es un cambio.
   valoresIniciales = valoresFormulario();
+  actualizarCuentaDescripcion(campos.descripcion);
   $("dialogo-fotos-titulo").textContent = `Editar ${p.nombre}`;
   mostrarErrorEdicion();
   renderDialogoFotos();
