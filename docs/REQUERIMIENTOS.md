@@ -305,6 +305,13 @@ Verificación en navegador: los criterios de interfaz se recorrieron en el naveg
 
 ## Pendientes
 
+- [ ] **RF-36 · Un pedido por intento en una misma historia de SQLite**
+  - CA1: dos altas v1 concurrentes con la misma clave y formulario validado equivalente producen un pedido, un descuento y respuestas 201 y 200. Diferencias o resultado no recuperable dan 409 genérico. Sin señales v1 siguen funcionando carrito y Comprar ahora (RF-9 y RF-34).
+  - CA2: consultar solo lee y distingue ausencia, cierre sin pedido y creación con o sin recuperación según la hora UTC del servidor. Cerrar confirma una ausencia o conserva la creación. Solo se recupera un pendiente de menos de 12 horas con autorización y datos coincidentes, líneas históricas y destino actual.
+  - CA3: rechazo de negocio revierte las líneas y confirma cierre antes del 400. Error inesperado revierte toda el alta. Bloqueo SQLite devuelve 503 con Retry-After. La migración conserva históricos sin inventar claves.
+  - CA4: validar UUIDv4 canónicas únicas, correlacionar por referencia y versión, guardar solo huella, fecha y vínculo, omitir datos sensibles en errores y evitar caché incluso tras anonimizar.
+  - CA5 (pendiente): mantener v1 bloqueado por defecto (403 en las tres operaciones válidas sin afectar el alta tradicional). ~~Antes del corte~~ Antes de exponer v1 verificar límites compartidos, cupos y reserva de disco aprobados, restauración, clientes y proxy. La clave obligatoria y la conciliación entre pestañas se verificarán en etapas posteriores.
+
 - [ ] **RF-21 · Detalle de producto usable en pantallas bajas** — en el celular la X quedaba fuera de la pantalla y el gesto podía mover el catálogo.
   - CA1: por debajo de 640 px de ancho, el detalle ocupa todo el alto visible (`100dvh`, con respaldo `100vh`), sin franja ni esquinas redondeadas; desde 640 px sigue como ventana flotante sin superar el espacio disponible del velo. *(`test_rf21_detalle_en_pantallas_bajas`; en el navegador de Orca: a 390×600 y 498×835 el panel mide lo mismo que la ventana, con radio 0; a 844×390 va de 24 a 366 px y a 1280×800 queda centrado, con radio de 14 px. **No verificado en un celular real** (Safari iOS y Chrome Android): la emulación no distingue `vh` de `dvh`)*
   - CA2: al desplazar el detalle, la X sigue visible arriba y cierra. *(`test_rf21_detalle_en_pantallas_bajas`; en el navegador, en los tres tamaños: al final del scroll la X (44×44 px) no cambia de sitio y un clic cierra)*

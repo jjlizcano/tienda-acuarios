@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 from .config import ADMIN_TOKEN, MEDIA_DIR, STATIC_DIR, URL_PUBLICA, WHATSAPP_NUMBER
 from .database import SessionLocal, get_db, normalizar
 from .imagenes import MAX_BYTES, ImagenInvalida, convertir_a_webp
+from . import intenciones
 from .legal import (
     PIE,
     RUTA_CAMBIOS,
@@ -32,7 +33,7 @@ from .legal import (
     pagina_legal,
     plazo_reserva,
 )
-from .limites import comprobar_token, limitar_pedidos
+from .limites import comprobar_token
 from .migraciones import migrar_bd
 from .nit import formatear_nit, normalizar_nit
 from .models import Categoria, Configuracion, Pedido, PedidoItem, Producto, ProductoImagen
@@ -885,18 +886,79 @@ def url_whatsapp(pedido: Pedido, numero: str) -> str:
     return f"https://wa.me/{numero}?text={quote(chr(10).join(lineas))}"
 
 
-@app.post(
-    "/api/pedidos",
-    response_model=PedidoOut,
+@intenciones.rutas.post("/consultar", dependencies=[Depends(intenciones.protocolo)])
+def consultar_intento(request: Request, db: DB) -> intenciones.EstadoIntento:
+    """V1 requiere las tres cabeceras. Una ausencia no descarta un envío en curso."""
+    return intenciones.estado_actual(db, request)
+
+
+@intenciones.rutas.post("/cerrar", dependencies=[Depends(intenciones.protocolo)])
+def cerrar_intento(request: Request, db: DB) -> intenciones.EstadoIntento:
+    """V1 requiere las tres cabeceras. Solo tras confirmación expresa del usuario."""
+    with db.begin():
+        intenciones.reclamar(db, request.state.huella)
+        return intenciones.estado_actual(db, request)
+
+
+@intenciones.rutas.post(
+    "",
+    response_model=intenciones.PedidoV1 | PedidoOut,
+    dependencies=[Depends(intenciones.protocolo_opcional)],
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(limitar_pedidos)],  # RF-27 CA1
+    responses={
+        200: {"model": intenciones.PedidoV1, "description": "Repetición vigente"},
+        400: {
+            "model": intenciones.Rechazo | intenciones.RechazoTradicional,
+            "description": "Rechazo tradicional con detail o rechazo v1 con cierre confirmado",
+        },
+        409: {"description": "Intento no recuperable o datos distintos"},
+    },
 )
-def crear_pedido(datos: PedidoIn, db: DB):
-    caducar_pendientes(db)  # antes de comprobar el stock
-    # Agrupa líneas repetidas del mismo producto.
-    cantidades: dict[int, int] = {}
-    for item in datos.items:
-        cantidades[item.producto_id] = cantidades.get(item.producto_id, 0) + item.cantidad
+def crear_pedido(datos: PedidoIn, request: Request, response: Response, db: DB):
+    """V1 lleva Idempotency-Key y X-Pedido-Referencia UUIDv4 distintas y X-Pedido-Version 1.
+
+    V1 está deshabilitado por defecto. Sin las tres cabeceras se conserva el alta tradicional.
+    """
+    with SessionLocal() as previa:
+        caducar_pendientes(previa)
+    if not hasattr(request.state, "huella"):
+        with db.begin():
+            return respuesta_pedido(db, reservar(db, datos))
+
+    intento, nueva = intenciones.reclamar(db, request.state.huella)
+    referencia = request.state.referencia
+    if nueva:
+        try:
+            with db.begin_nested():
+                pedido = reservar(db, datos)
+                intento.pedido_id = pedido.id
+        except HTTPException as exc:
+            if exc.status_code != 400:
+                raise
+            db.commit()
+            rechazo = intenciones.Rechazo(referencia=referencia)
+            return Response(rechazo.model_dump_json(), 400, media_type="application/json")
+    else:
+        try:
+            pedido = intenciones.recuperar(db, intento, datos)
+        except HTTPException:
+            db.commit()  # conserva la caducidad reevaluada después de esperar
+            raise
+        response.status_code = 200
+
+    resultado = intenciones.PedidoV1(
+        **respuesta_pedido(db, pedido).model_dump(), referencia=referencia,
+        repetido=not nueva, vence_en=intenciones.vencimiento(pedido.creado_en),
+    )
+    db.commit()
+    return resultado
+
+
+app.include_router(intenciones.rutas)
+
+
+def reservar(db: Session, datos: PedidoIn) -> Pedido:
+    cantidades = intenciones.cantidades(datos)
 
     productos = {
         p.id: p for p in db.scalars(select(Producto).where(Producto.id.in_([i for i in cantidades if cabe_en_bd(i)])))
@@ -945,21 +1007,23 @@ def crear_pedido(datos: PedidoIn, db: DB):
         pedido.total += subtotal
 
     if sin_stock:
-        db.rollback()
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST, f"Stock insuficiente: {', '.join(sin_stock)}"
         )
 
     db.add(pedido)
-    db.commit()
+    db.flush()
+    return pedido
 
+
+def respuesta_pedido(db: Session, pedido: Pedido) -> PedidoOut:
     return PedidoOut(
         id=pedido.id,
         cliente=pedido.cliente,
         telefono=pedido.telefono,
         items=[PedidoItemOut.model_validate(i) for i in pedido.items],
         total=pedido.total,
-        creado_en=pedido.creado_en,
+        creado_en=pedido.creado_en.replace(tzinfo=UTC),
         whatsapp_url=url_whatsapp(pedido, numero_whatsapp(db)),
     )
 

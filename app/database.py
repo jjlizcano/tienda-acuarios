@@ -15,7 +15,7 @@ def normalizar(texto: str | None) -> str:
     return "".join(c for c in descompuesto if not unicodedata.combining(c)).casefold()
 
 
-engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
+engine = create_engine(DATABASE_URL, hide_parameters=True, connect_args={"check_same_thread": False})
 
 
 @event.listens_for(engine, "connect")

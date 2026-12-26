@@ -91,16 +91,20 @@ def _reservar_stock(db: Session, pedido_id: int) -> None:
 
 def caducar_pendientes(db: Session) -> None:
     """Pasa a `caducado` los pendientes con 12 h o más y devuelve su stock. Hace su propio commit."""
-    limite = ahora() - PLAZO_PENDIENTE
+    if caducar_en_transaccion(db, ahora()):
+        db.commit()
+
+
+def caducar_en_transaccion(db: Session, instante: datetime) -> bool:
+    """Reevaluar tras adquirir el escritor, sin confirmar la intención en curso."""
+    limite = instante - PLAZO_PENDIENTE
     vencidos = db.scalars(
         select(Pedido.id).where(Pedido.estado == PENDIENTE, Pedido.creado_en <= limite)
     ).all()
-    if not vencidos:  # sin escrituras: consultar el catálogo no bloquea la BD
-        return
     for pedido_id in vencidos:
         if _cambiar(db, pedido_id, PENDIENTE, CADUCADO):
             _devolver_stock(db, pedido_id)
-    db.commit()
+    return bool(vencidos)
 
 
 def cambiar_estado(db: Session, pedido_id: int, nuevo: str) -> None:
