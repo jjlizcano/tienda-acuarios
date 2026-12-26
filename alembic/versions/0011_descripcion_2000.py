@@ -7,6 +7,8 @@ que autogenerate no detecta.
 Al recrearla, SQLite deja `sqlite_sequence` en el id más alto que quede en la tabla. Si el último
 producto se había eliminado, su id volvería a usarse (RF-20): por eso se restaura el valor anterior.
 
+Si se interrumpe a mitad, se puede repetir: ver `_borrar_resto_de_un_intento`.
+
 Al bajar no se corta ni se pierde ningún texto: SQLite no aplica el largo de VARCHAR, así que las
 descripciones de más de 300 caracteres quedan enteras. La versión anterior de la app las muestra
 completas, pero al editar una de ellas habrá que acortarla a 300 para poder guardarla.
@@ -53,8 +55,21 @@ def _productos(metadata: sa.MetaData, largo_descripcion: int) -> sa.Table:
     )
 
 
+def _borrar_resto_de_un_intento(conexion: sa.Connection) -> None:
+    """Quita la tabla temporal que deja una migración interrumpida; sin esto, la app no volvería a arrancar.
+
+    El CREATE de la temporal se confirma solo, y del INSERT en adelante todo va en una transacción
+    (con el DROP de `productos` y el RENAME): tras un corte, `productos` siempre está completa y la
+    temporal sobra. Si `productos` no estuviera, la temporal podría ser la única copia: no se toca,
+    y la migración falla al crearla.
+    """
+    if sa.inspect(conexion).has_table("productos"):
+        op.execute("DROP TABLE IF EXISTS _alembic_tmp_productos")
+
+
 def _cambiar_largo(de: int, a: int) -> None:
     conexion = op.get_bind()
+    _borrar_resto_de_un_intento(conexion)
     ultimo_id = conexion.scalar(sa.text("SELECT seq FROM sqlite_sequence WHERE name = 'productos'"))
     with op.batch_alter_table(
         "productos",

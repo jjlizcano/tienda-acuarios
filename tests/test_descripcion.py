@@ -1,13 +1,15 @@
 """RF-35: descripción de hasta 2.000 caracteres, con párrafos."""
 
 import re
+import shutil
+from pathlib import Path
 
 import pytest
 from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.runtime.migration import MigrationContext
-from sqlalchemy import inspect
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import event, inspect
+from sqlalchemy.exc import IntegrityError, OperationalError
 
 from app.database import Base, engine
 from app.migraciones import configuracion_alembic
@@ -160,6 +162,65 @@ def test_migracion_0011_sin_productos_conserva_la_secuencia(bd_vacia):
     command.upgrade(configuracion_alembic(), "0011")
 
     assert datos()["sqlite_sequence"] == [("productos", 9)]
+
+
+@pytest.mark.parametrize("migrar, origen, destino", [(command.upgrade, "0010", "0011"), (command.downgrade, "0011", "0010")])
+def test_migracion_0011_interrumpida_se_puede_repetir(bd_vacia, tmp_path, migrar, origen, destino):
+    """Copia la BD del disco antes de cada sentencia: es lo que quedaría si el proceso muriera ahí."""
+    categoria = bd_en_0010_con_datos()
+    command.upgrade(configuracion_alembic(), origen)
+    antes = datos()
+    bd = Path(engine.url.database)
+    diario = Path(f"{bd}-journal")
+    cortes = []
+
+    def copiar(conn, cursor, sentencia, *_):
+        copia = tmp_path / f"{len(cortes)}.db"
+        shutil.copyfile(bd, copia)
+        if diario.exists():
+            shutil.copyfile(diario, f"{copia}-journal")
+        cortes.append((copia, sentencia))
+
+    event.listen(engine, "before_cursor_execute", copiar)
+    try:
+        migrar(configuracion_alembic(), destino)
+    finally:
+        event.remove(engine, "before_cursor_execute", copiar)
+    for paso in ("CREATE TABLE _alembic_tmp", "INSERT INTO _alembic_tmp", "DROP TABLE productos", "ALTER TABLE", "UPDATE alembic_version"):
+        assert any(paso in sentencia for _, sentencia in cortes), paso
+
+    con_resto = 0
+    for copia, sentencia in cortes:
+        engine.dispose()
+        diario.unlink(missing_ok=True)
+        shutil.copyfile(copia, bd)
+        if Path(f"{copia}-journal").exists():
+            shutil.copyfile(f"{copia}-journal", diario)
+        tras_el_corte = datos()
+        con_resto += tras_el_corte.pop("_alembic_tmp_productos", None) is not None
+        assert tras_el_corte["productos"] == antes["productos"], sentencia  # nunca falta la tabla original
+
+        migrar(configuracion_alembic(), destino)
+
+        assert datos() == antes, sentencia  # tampoco queda la tabla temporal
+    assert con_resto >= 5  # del INSERT al UPDATE de la versión: si no, esta prueba no probaría nada
+    comprobar_restricciones(categoria)
+
+
+def test_migracion_0011_no_borra_la_unica_copia(bd_vacia):
+    # No debería ocurrir: sin `productos`, la tabla temporal podría ser lo único que queda.
+    bd_en_0010_con_datos()
+    productos = datos()["productos"]
+    with engine.begin() as conn:
+        conn.exec_driver_sql("ALTER TABLE productos RENAME TO _alembic_tmp_productos")
+    try:
+        with pytest.raises(OperationalError, match="already exists"):
+            command.upgrade(configuracion_alembic(), "0011")
+        assert datos()["_alembic_tmp_productos"] == productos
+    finally:
+        with engine.begin() as conn:  # no está en los modelos: `bd_vacia` no la borraría
+            for tabla in ("pedido_items", "producto_imagenes", "_alembic_tmp_productos"):
+                conn.exec_driver_sql(f"DROP TABLE {tabla}")
 
 
 # ---------- CA2 y CA3: /admin ----------
