@@ -115,14 +115,6 @@
     cursor: not-allowed;
   }
 
-  /* Acción repetida en cada tarjeta: contorno, para que el precio mande (RF-16 CA4) */
-  .btn-contorno {
-    background: var(--color-superficie);
-    border-color: var(--color-borde-fuerte);
-    color: var(--color-acento);
-  }
-  .btn-contorno:hover { background: var(--color-fondo); border-color: var(--color-acento); }
-
   .btn-icono {
     display: inline-grid;
     place-items: center;
@@ -231,10 +223,11 @@
 
   /* ---------- Tienda: tarjetas y detalle ---------- */
   .tarjeta {
+    container-type: inline-size;
+    position: relative;
     background: var(--color-superficie);
     border: var(--borde);
     border-radius: var(--radio-lg);
-    overflow: hidden;
     transition: border-color 0.15s, transform 0.2s ease-out, box-shadow 0.2s ease-out;
   }
   .tarjeta:hover { border-color: var(--color-borde-fuerte); }
@@ -325,7 +318,74 @@
   }
   .sin-foto > svg { width: 40%; max-width: 4rem; height: auto; }
 
-  .descripcion-tarjeta { color: var(--color-texto-2); font-size: 0.8125rem; line-height: 1.25rem; }
+  .descripcion-tarjeta {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+    color: var(--color-texto-2);
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
+  }
+  h3.dos-lineas + .descripcion-tarjeta { -webkit-line-clamp: 2; }
+
+  /* Letras sin apretar, solo en la tarjeta (RF-16 CA11). */
+  .tarjeta h3, .tarjeta .precio { letter-spacing: 0; }
+
+  /* Botón de carrito sobre la esquina inferior derecha de la foto (RF-16 CA4). La foto es cuadrada,
+     así que su borde inferior se calcula con el ancho de la tarjeta: margen de la foto + 8 px dentro. */
+  .btn-agregar {
+    --lado: 2.75rem; /* 44 px */
+    position: absolute;
+    top: calc(100cqw - 2 * var(--esp-2) - var(--lado));
+    right: calc(2 * var(--esp-2));
+    z-index: 1; /* por encima del ::after del enlace, que cubre la tarjeta */
+    display: grid;
+    place-items: center;
+    width: var(--lado);
+    height: var(--lado);
+    border: var(--borde);
+    border-radius: var(--radio-full);
+    background: var(--color-superficie);
+    color: var(--color-acento);
+    box-shadow: 0 2px 8px color-mix(in srgb, var(--color-texto) 22%, transparent);
+    cursor: pointer;
+  }
+  .btn-agregar > svg { width: 1.25rem; height: 1.25rem; }
+  /* Escritorio (4 columnas, desde lg): botón e icono algo más grandes. */
+  @media (min-width: 1024px) {
+    .btn-agregar { --lado: 3.25rem; } /* 52 px */
+    .btn-agregar > svg { width: 1.5rem; height: 1.5rem; }
+  }
+  @media (hover: hover) {
+    .btn-agregar:hover { background: var(--color-fondo); }
+  }
+  /* Agotado: relleno gris y sin sombra, para que no se confunda con el activo. */
+  .btn-agregar:disabled {
+    border-color: var(--color-borde-fuerte);
+    background: var(--color-borde-fuerte);
+    color: var(--color-texto-2);
+    box-shadow: none;
+    cursor: not-allowed;
+  }
+
+  /* Unidades de ese producto en el carrito. Sobresale por la esquina para no tapar el icono. */
+  .insignia-carrito {
+    position: absolute;
+    top: -0.5rem;
+    right: -0.5rem;
+    min-width: 1.25rem;
+    height: 1.25rem;
+    padding: 0 0.25rem;
+    border-radius: var(--radio-full);
+    background: var(--color-acento);
+    color: var(--color-superficie);
+    font-size: var(--texto-xs);
+    font-weight: 700;
+    line-height: 1.25rem;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
 
   /* Stock con su punto de color (RF-16 CA4) */
   .stock {
@@ -344,7 +404,20 @@
     background: currentColor;
   }
 
-  .nombre-producto:hover { color: var(--color-acento); }
+  /* Solo con ratón: en táctil el :hover se quedaría pegado al volver del producto. */
+  @media (hover: hover) {
+    .nombre-producto:hover { color: var(--color-acento); }
+  }
+  /* El enlace del nombre se extiende sobre toda la tarjeta, borde incluido (RF-16 CA8 y CA9). El
+     foco se dibuja en esa capa: en el texto lo recortaría el line-clamp del título. */
+  .nombre-producto::after {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    border-radius: var(--radio-lg);
+  }
+  .nombre-producto:focus-visible { outline: none; }
+  .nombre-producto:focus-visible::after { outline: 2px solid var(--color-acento); outline-offset: -2px; }
 
   .velo { background: var(--color-velo); }
 

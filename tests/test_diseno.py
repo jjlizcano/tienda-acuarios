@@ -164,10 +164,112 @@ def test_rf16_jerarquia_de_la_tarjeta(client):
     app = texto(client, HOJAS[1])
 
     assert '<p class="precio text-xl' in tienda  # 20 px
-    assert '<p class="descripcion-tarjeta mt-1 line-clamp-2">' in tienda  # sin "hidden": visible en móvil
-    assert 'class="btn btn-contorno mt-3 w-full"' in tienda
+    assert '<p class="descripcion-tarjeta mt-1">' in tienda  # sin "hidden": visible en móvil
+    # Un solo botón, el del carrito (RF-16 CA4), después de los seis elementos en este orden.
+    tarjeta = tienda[tienda.index('<article class="tarjeta') : tienda.index("</article>")]
+    assert tarjeta.count("<button") == 1 and 'data-agregar="${p.id}" ${agotado ? "disabled" : ""}' in tarjeta
+    assert ".btn-contorno" not in app
+    orden = ["htmlFoto(p", "p.categoria", "p.nombre", "p.descripcion", "cop(p.precio)", "p.stock} disponibles", "<button"]
+    posiciones = [tarjeta.index(parte) for parte in orden]
+    assert posiciones == sorted(posiciones)
+    assert '"Agotado"' in tarjeta
     assert "font-size: 0.8125rem" in regla(app, ".stock")  # 13 px
     assert "background: currentColor" in regla(app, ".stock::before")
+
+
+def test_rf16_la_tarjeta_entera_es_un_solo_enlace(client):
+    tienda = texto(client, "/static/js/tienda.js")
+    app = texto(client, HOJAS[1])
+    tarjeta = tienda[tienda.index('<article class="tarjeta') : tienda.index("</article>")]
+
+    # Un solo enlace, el del nombre: una parada de teclado y el texto no se lee entero.
+    assert tarjeta.count("<a ") == 1 and "tabindex" not in tarjeta
+    assert 'data-detalle="${p.id}" class="nombre-producto">${escaparHTML(p.nombre)}</a>' in tarjeta
+    assert "position: relative" in regla(app, ".tarjeta")
+    capa = regla(app, ".nombre-producto::after")
+    assert 'content: ""' in capa and "position: absolute" in capa and "inset: -1px" in capa
+    assert "outline: 2px solid var(--color-acento)" in regla(app, ".nombre-producto:focus-visible::after")
+    # Ctrl, Cmd, Mayús y el botón central los resuelve el navegador, como en cualquier enlace.
+    assert "e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey" in tienda
+
+
+def test_rf16_el_hover_del_nombre_no_se_queda_pegado_en_tactil(client):
+    app = texto(client, HOJAS[1])
+
+    con_raton = re.findall(r"@media \(hover: hover\) \{\s*\.nombre-producto:hover \{[^}]*\}", app)
+    assert len(con_raton) == 1 and app.count(".nombre-producto:hover") == 1
+    # El foco de teclado no depende de esa consulta.
+    assert "outline: 2px solid var(--color-acento)" in regla(app, ".nombre-producto:focus-visible::after")
+
+
+def test_rf16_boton_de_carrito_en_la_tarjeta(client):
+    tienda = texto(client, "/static/js/tienda.js")
+    app = texto(client, HOJAS[1])
+    tarjeta = tienda[tienda.index('<article class="tarjeta') : tienda.index("</article>")]
+
+    assert 'aria-label="Agregar ${escaparHTML(p.nombre)} al carrito"' in tarjeta
+    assert '${SVG_CARRITO}<span class="insignia-carrito" aria-hidden="true" hidden></span>' in tarjeta  # icono y número
+    assert 'closest("[data-agregar]")' in tienda and "agregarAlCarrito(producto)" in tienda
+    boton = regla(app, ".btn-agregar")
+    assert "--lado: 2.75rem" in boton and "width: var(--lado)" in boton and "height: var(--lado)" in boton  # 44 px
+    escritorio = app[app.index("@media (min-width: 1024px)") :]
+    assert "--lado: 3.25rem" in regla(escritorio, ".btn-agregar")  # 52 px desde lg
+    assert "z-index: 1" in boton
+    assert "cursor: not-allowed" in regla(app, ".btn-agregar:disabled")
+    # Circular, sobre la esquina de la foto, blanco con el icono de color (CA4).
+    assert "position: absolute" in boton and "top: calc(100cqw - 2 * var(--esp-2) - var(--lado))" in boton
+    assert "border-radius: var(--radio-full)" in boton and "background: var(--color-superficie)" in boton
+    assert "color: var(--color-acento)" in boton and "box-shadow: 0 2px 8px color-mix(" in boton
+    assert "box-shadow: none" in regla(app, ".btn-agregar:disabled")
+
+
+def test_rf16_el_boton_muestra_las_unidades_del_carrito(client):
+    tienda = texto(client, "/static/js/tienda.js")
+    insignia = regla(texto(client, HOJAS[1]), ".insignia-carrito")
+
+    # Se repinta con cada cambio del carrito y al redibujar el catálogo; en 0 se oculta.
+    assert tienda.count("pintarInsignias();") == 2
+    assert "insignia.hidden = cantidad === 0;" in tienda
+    assert "`${nombre}, ${cantidad} en el carrito`" in tienda
+    assert "background: var(--color-acento)" in insignia and "color: var(--color-superficie)" in insignia
+
+
+def test_rf16_solo_el_nombre_de_dos_lineas_deja_dos_de_descripcion(client):
+    tienda = texto(client, "/static/js/tienda.js")
+
+    # La suite no ejecuta JavaScript: se fija la medida entera, para que invertirla o cambiar el umbral falle.
+    assert (
+        "    const linea = parseFloat(getComputedStyle(target).lineHeight);\n"
+        '    target.classList.toggle("dos-lineas", target.offsetHeight > linea * 1.5);\n'
+    ) in tienda
+
+
+def test_rf9_agregar_al_carrito_respeta_el_stock(client):
+    tienda = texto(client, "/static/js/tienda.js")
+    inicio = tienda.index("function agregarAlCarrito(")
+    agregar = tienda[inicio : tienda.index("\n}", inicio)]
+
+    # Con el stock completo en el carrito avisa y sale, justo antes de sumar la unidad (RF-9 CA2).
+    assert (
+        "  const actual = item?.cantidad ?? 0;\n"
+        "  if (actual >= producto.stock) {\n"
+        '    mostrarToast(`Solo hay ${producto.stock} unidades de ${producto.nombre}`, "error");\n'
+        "    return;\n"
+        "  }\n"
+        "  estado.carrito[producto.id] = { ...producto, cantidad: actual + 1 };\n"
+    ) in agregar
+    assert agregar.count("estado.carrito[producto.id] =") == 1
+
+
+def test_rf16_textos_parejos_y_sin_letras_apretadas(client):
+    tienda = texto(client, "/static/js/tienda.js")
+    app = texto(client, HOJAS[1])
+
+    assert "-webkit-line-clamp: 3" in regla(app, ".descripcion-tarjeta")
+    assert "-webkit-line-clamp: 2" in regla(app, "h3.dos-lineas + .descripcion-tarjeta")
+    assert "new ResizeObserver" in tienda and 'classList.toggle("dos-lineas"' in tienda
+    assert "letter-spacing: 0;" in regla(app, ".tarjeta h3, .tarjeta .precio")
+    assert "letter-spacing: -0.01em" in regla(app, "h1, h2, h3, .titulo")  # el resto no cambia
 
 
 def test_rf16_marca_acuaviver(client):
