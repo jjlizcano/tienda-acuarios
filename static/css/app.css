@@ -473,6 +473,14 @@
 
   .cerrar-flotante { background: var(--color-superficie); border: var(--borde); }
 
+  /* Descripción en dos partes (RF-35). Sin `display`: anularía `hidden` cuando solo hay resumen. La línea
+     de abajo es la del pie. */
+  .columna-ficha > [data-dato="descripcion"], .ficha-completa { overflow-wrap: anywhere; }
+  .ficha-completa { border-top: var(--borde); padding: var(--esp-6) 1.25rem; }
+  @media (min-width: 640px) {
+    .ficha-completa { padding-inline: var(--esp-6); }
+  }
+
   /* Precio y botones de la ficha (RF-32 CA3). Desde 640 px las dos cajas no pintan nada: sus piezas son de la
      columna, y order pone el stock entre el precio y los botones. */
   .barra-compra, .barra-botones { display: contents; }
