@@ -907,14 +907,17 @@ def cerrar_intento(request: Request, db: DB) -> intenciones.EstadoIntento:
     status_code=status.HTTP_201_CREATED,
     responses={
         200: {"model": intenciones.PedidoV1, "description": "Repetición vigente"},
-        400: {"model": intenciones.Rechazo, "description": "Rechazo de negocio. Solo v1 confirma cierre"},
+        400: {
+            "model": intenciones.Rechazo | intenciones.RechazoTradicional,
+            "description": "Rechazo tradicional con detail o rechazo v1 con cierre confirmado",
+        },
         409: {"description": "Intento no recuperable o datos distintos"},
     },
 )
 def crear_pedido(datos: PedidoIn, request: Request, response: Response, db: DB):
     """V1 lleva Idempotency-Key y X-Pedido-Referencia UUIDv4 distintas y X-Pedido-Version 1.
 
-    Durante la transición, omitir las tres conserva el alta tradicional sin deduplicación.
+    V1 está deshabilitado por defecto. Sin las tres cabeceras se conserva el alta tradicional.
     """
     with SessionLocal() as previa:
         caducar_pendientes(previa)
@@ -1020,7 +1023,7 @@ def respuesta_pedido(db: Session, pedido: Pedido) -> PedidoOut:
         telefono=pedido.telefono,
         items=[PedidoItemOut.model_validate(i) for i in pedido.items],
         total=pedido.total,
-        creado_en=pedido.creado_en,
+        creado_en=pedido.creado_en.replace(tzinfo=UTC),
         whatsapp_url=url_whatsapp(pedido, numero_whatsapp(db)),
     )
 

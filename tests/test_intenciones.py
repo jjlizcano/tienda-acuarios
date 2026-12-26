@@ -9,6 +9,7 @@ from uuid import UUID, uuid4
 import pytest
 from alembic import command
 from sqlalchemy import event, func, select
+from sqlalchemy.exc import IntegrityError
 
 from app import intenciones, main, pedidos
 from app.database import SessionLocal, engine
@@ -22,6 +23,11 @@ DATOS = {
     "cliente": "Cliente  Centinela", "telefono": "000 0000", "autoriza_datos": True,
     "items": [{"producto_id": 1, "cantidad": 1}],
 }
+
+
+@pytest.fixture(autouse=True)
+def habilitar_v1_en_ensayo(monkeypatch):
+    monkeypatch.setattr(intenciones, "V1_HABILITADA", True)
 
 
 def cabeceras(clave=CLAVE):
@@ -88,7 +94,8 @@ def test_repetir_historico_y_consentimiento(client, monkeypatch):
     lineas = [b, dict(a, cantidad=2)]
     r = enviar(client, items=lineas, cliente="  Cliente  Centinela ")
     assert r.status_code == 200 and r.json()["repetido"] is True
-    for campo in ("id", "total", "items", "vence_en"):
+    assert alta.json()["creado_en"].endswith("Z")
+    for campo in ("id", "total", "items", "vence_en", "creado_en"):
         assert r.json()[campo] == alta.json()[campo]
     assert r.json()["whatsapp_url"].startswith("https://wa.me/?")
     assert enviar(client, items=lineas, autoriza_datos=False).status_code == 422
@@ -296,3 +303,49 @@ def test_migrar_historico(bd_vacia, origen):
     with SessionLocal() as db:
         assert db.scalar(select(Pedido)).total == 100
         assert db.scalar(select(IntencionPedido)) is None
+
+
+def test_reanudar_0012_tras_interrupcion(bd_vacia):
+    command.upgrade(configuracion_alembic(), "0011")
+    with engine.begin() as conn:
+        conn.exec_driver_sql(
+            "CREATE TRIGGER interrumpir BEFORE UPDATE ON alembic_version "
+            "BEGIN SELECT RAISE(ABORT, 'interrupción ficticia'); END"
+        )
+    with pytest.raises(IntegrityError, match="interrupción ficticia"):
+        migrar_bd()
+    with engine.begin() as conn:
+        conn.exec_driver_sql("DROP TRIGGER interrumpir")
+        assert conn.exec_driver_sql("SELECT version_num FROM alembic_version").scalar() == "0011"
+        conn.exec_driver_sql(
+            "INSERT INTO pedidos (cliente, telefono, total, creado_en, estado) "
+            "VALUES ('Prueba', '', 100, CURRENT_TIMESTAMP, 'anterior')"
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO intenciones_pedido VALUES (?, CURRENT_TIMESTAMP, ?)",
+            [(bytes(32), None), (bytes([1]) * 32, 1)],
+        )
+        consulta = "SELECT * FROM intenciones_pedido ORDER BY huella"
+        antes = conn.exec_driver_sql(consulta).all()
+    migrar_bd()
+    migrar_bd()
+    with engine.connect() as conn:
+        assert conn.exec_driver_sql("SELECT version_num FROM alembic_version").scalar() == "0012"
+        assert conn.exec_driver_sql(consulta).all() == antes
+
+
+@pytest.mark.parametrize("cambio", [
+    "ALTER TABLE intenciones_pedido ADD COLUMN extra TEXT",
+    "CREATE UNIQUE INDEX una_fecha ON intenciones_pedido(creado_en)",
+    "CREATE TRIGGER extra AFTER INSERT ON intenciones_pedido BEGIN SELECT 1; END",
+])
+def test_0012_rechaza_esquema_ajeno_sin_borrar(client, cambio):
+    with engine.begin() as conn:
+        conn.exec_driver_sql("UPDATE alembic_version SET version_num = '0011'")
+        conn.exec_driver_sql("INSERT INTO intenciones_pedido VALUES (zeroblob(32), CURRENT_TIMESTAMP, NULL)")
+        conn.exec_driver_sql(cambio)
+    with pytest.raises(RuntimeError, match="incompatible"):
+        migrar_bd()
+    with engine.connect() as conn:
+        assert conn.exec_driver_sql("SELECT version_num FROM alembic_version").scalar() == "0011"
+        assert conn.exec_driver_sql("SELECT huella FROM intenciones_pedido").scalar() == bytes(32)

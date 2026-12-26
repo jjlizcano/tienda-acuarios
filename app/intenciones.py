@@ -22,6 +22,9 @@ from .limites import limitar_pedidos
 from .models import IntencionPedido, Pedido
 from .schemas import PedidoIn, PedidoOut
 
+# Solo los ensayos aislados habilitan v1 hasta proteger la capacidad (RF-36 CA5).
+V1_HABILITADA = False
+
 
 class EstadoIntento(BaseModel):
     version: Literal[1] = 1
@@ -36,6 +39,10 @@ class PedidoV1(PedidoOut, EstadoIntento):
     recuperable: Literal[True] = True
     vence_en: datetime
     repetido: bool
+
+
+class RechazoTradicional(BaseModel):
+    detail: str
 
 
 class Rechazo(EstadoIntento):
@@ -76,6 +83,8 @@ def protocolo(
     identificador = _uuid(clave)
     if _uuid(referencia) == identificador:
         raise HTTPException(422, "Usa una referencia independiente de la clave.")
+    if not V1_HABILITADA:
+        raise HTTPException(403, "El protocolo de pedidos v1 todavía no está disponible.")
     request.state.referencia = referencia
     request.state.huella = hashlib.sha256(identificador.bytes).digest()
 
@@ -124,6 +133,7 @@ rutas = APIRouter(
     prefix="/api/pedidos", route_class=RutaPrivada,
     dependencies=[Depends(limitar_pedidos)],
     responses={
+        403: {"description": "Protocolo v1 deshabilitado durante la transición"},
         422: {"description": "Solicitud o cabeceras inválidas"},
         429: {"description": "Límite de solicitudes. Respetar Retry-After"},
         503: {"description": "Resultado incierto. Consultar tras Retry-After"},

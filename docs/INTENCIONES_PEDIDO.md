@@ -1,8 +1,12 @@
 # RF-36 · Contrato del servidor durante la transición
 
+**V1 está deshabilitado por defecto.** Las solicitudes v1 válidas a creación, consulta y cierre reciben 403 antes de acceder a los pedidos. No hay variable de entorno ni cabecera para habilitarlo. Solo las pruebas aisladas del protocolo cambian temporalmente la constante interna. La activación exige otra revisión después de proteger la capacidad. El 403 no acredita un cierre ni autoriza a reenviar sin clave.
+
 La migración 0012 añade una tabla vacía sobre 0011. Un pedido anterior conserva su historial y carece de clave. El carrito y «Comprar ahora» de RF-34 siguen usando el mismo POST sin cabeceras y sin protección frente a reintentos. La garantía exige una misma clave en una misma historia de la base. Una compra nueva, incluso idéntica, lleva otra clave.
 
-## Solicitudes
+Si se interrumpe la actualización de la versión después de crear la tabla, 0012 reconoce el DDL original y sus dos índices automáticos, verifica las referencias y conserva las filas. Un esquema distinto, incluso con objetos adicionales, detiene la migración para revisión sin borrar datos.
+
+## Solicitudes en los ensayos de v1
 
 En cada POST v1 enviar una sola vez cada cabecera.
 
@@ -18,7 +22,7 @@ Las respuestas procesadas con cabeceras válidas devuelven versión y referencia
 
 | POST | Resultado |
 |---|---|
-| /api/pedidos | Cuerpo habitual con autorización verdadera. 201 creada con repetido falso o 200 creada con repetido verdadero. Incluye los campos de PedidoOut. |
+| /api/pedidos | Cuerpo habitual con autorización verdadera. 201 creada con repetido falso o 200 creada con repetido verdadero. Incluye los campos de PedidoOut. creado_en y vence_en conservan la misma representación UTC en ambas respuestas. El 400 tradicional solo lleva detail. El 400 v1 también identifica el cierre. |
 | /api/pedidos/consultar | Sin cuerpo. 200 ausente, cerrada o creada. Solo lectura. La ausencia sigue siendo incierta. |
 | /api/pedidos/cerrar | Sin cuerpo. Requiere advertencia y confirmación expresa en el cliente porque puede impedir un envío en vuelo. 200 cerrada o creada. No cancela pedidos. |
 
