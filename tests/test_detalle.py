@@ -59,7 +59,7 @@ def test_pagina_de_producto_con_etiquetas_open_graph(client):
     assert 'property="og:image"' not in pagina
     assert '<meta name="twitter:card" content="summary">' in pagina
     assert meta(pagina, "og:url") == f"http://testserver/producto/{chihiros['id']}"
-    assert '<script src="/static/js/tienda.js">' in pagina  # es la tienda
+    assert re.search(r'<script src="/static/js/tienda\.js\?v=[0-9a-f]{12}">', pagina)  # es la tienda
 
 
 def test_og_image_absoluta_para_fotos_subidas_y_url_publica(client, monkeypatch):

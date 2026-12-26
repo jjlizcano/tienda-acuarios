@@ -1,3 +1,4 @@
+import hashlib
 import html
 import math
 import re
@@ -11,7 +12,7 @@ from xml.sax.saxutils import escape as escapar_xml
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, Request, UploadFile, status
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
+from fastapi.responses import HTMLResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
@@ -75,8 +76,25 @@ async def lifespan(_app: FastAPI):
     yield
 
 
+def version_estatico(ruta: str) -> str:
+    """Huella del contenido (no de la fecha, que cambia al reconstruir la imagen) de un archivo de static/."""
+    return hashlib.sha256((STATIC_DIR / ruta).read_bytes()).hexdigest()[:12]
+
+
+class Estaticos(StaticFiles):
+    """Lo pedido con la versión vigente no vuelve a pedirse; con otra, se comprueba siempre (RF-33)."""
+
+    async def get_response(self, path, scope):
+        respuesta = await super().get_response(path, scope)
+        version = Request(scope).query_params.get("v")
+        if version and respuesta.status_code in (200, 304):
+            vigente = version == version_estatico(path)
+            respuesta.headers["Cache-Control"] = "public, max-age=31536000, immutable" if vigente else "no-cache"
+        return respuesta
+
+
 app = FastAPI(title="Tienda Acuarios", version="0.1.0", lifespan=lifespan)
-app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+app.mount("/static", Estaticos(directory=STATIC_DIR), name="static")
 
 # Fotos subidas (RF-12): fuera del código, en MEDIA_DIR (en Docker, dentro de un volumen).
 URL_FOTOS = "/media/productos/"
@@ -149,9 +167,22 @@ def formato_cop(valor: int) -> str:
 
 
 
-@app.get("/admin", include_in_schema=False)
-def pagina_admin() -> FileResponse:
-    return FileResponse(STATIC_DIR / "admin.html")
+def respuesta_html(
+    pagina: str, status_code: int = status.HTTP_200_OK, headers: dict[str, str] | None = None
+) -> HTMLResponse:
+    """Toda página sale por aquí (RF-33): sus .css y .js van con la versión, y el HTML no se reutiliza sin preguntar."""
+    # Solo atributos href/src: en los datos de la BD las comillas van escapadas, así que ninguno puede coincidir.
+    pagina = re.sub(
+        r'\b(href|src)="/static/((?:css|js)/[^"?]+)"',
+        lambda m: f'{m[1]}="/static/{m[2]}?v={version_estatico(m[2])}"',
+        pagina,
+    )
+    return HTMLResponse(pagina, status_code=status_code, headers={"Cache-Control": "no-cache", **(headers or {})})
+
+
+@app.get("/admin", include_in_schema=False, response_class=HTMLResponse)
+def pagina_admin() -> HTMLResponse:
+    return respuesta_html((STATIC_DIR / "admin.html").read_text(encoding="utf-8"))
 
 
 PAGINA_NO_ENCONTRADO = f"""<!doctype html>
@@ -191,7 +222,7 @@ def respuesta_legal(ruta: str, request: Request, db: Session) -> HTMLResponse:
     html_pagina = pagina_legal(ruta, leer_configuracion(db), leer_vendedor(db), url_absoluta(request, ruta))
     # Lleva el NIT (RF-25 CA11): fuera de los buscadores. No va en robots.txt, o no leerían el noindex.
     cabeceras = {"X-Robots-Tag": "noindex"} if ruta in RUTAS_NOINDEX else None
-    return HTMLResponse(html_pagina, headers=cabeceras)
+    return respuesta_html(html_pagina, headers=cabeceras)
 
 
 def url_absoluta(request: Request, ruta: str) -> str:
@@ -232,7 +263,7 @@ def pagina_tienda(request: Request) -> HTMLResponse:
     descripcion = re.search(r'<meta name="description" content="([^"]*)">', plantilla).group(1)
     url = url_absoluta(request, "/")
     # Sin og:image: no hay una imagen propia de la tienda que anunciar.
-    return HTMLResponse(plantilla_tienda([
+    return respuesta_html(plantilla_tienda([
         f"<title>{titulo}</title>",
         canonica(url),
         '<meta property="og:type" content="website">',
@@ -253,7 +284,7 @@ def pagina_producto(producto_id: IdBD, request: Request, db: DB) -> HTMLResponse
     caducar_pendientes(db)  # RF-28 CA6: que `availability` cuente el stock devuelto
     producto = db.get(Producto, producto_id)
     if producto is None or not producto.activo:
-        return HTMLResponse(PAGINA_NO_ENCONTRADO, status_code=status.HTTP_404_NOT_FOUND)
+        return respuesta_html(PAGINA_NO_ENCONTRADO, status_code=status.HTTP_404_NOT_FOUND)
 
     def esc(texto: str) -> str:
         return html.escape(texto, quote=True)
@@ -293,7 +324,7 @@ def pagina_producto(producto_id: IdBD, request: Request, db: DB) -> HTMLResponse
         f'<meta name="twitter:card" content="{"summary_large_image" if con_foto else "summary"}">',
         json_ld(datos),
     ]
-    return HTMLResponse(plantilla_tienda(etiquetas, descripcion))
+    return respuesta_html(plantilla_tienda(etiquetas, descripcion))
 
 
 @app.get("/robots.txt", include_in_schema=False, response_class=PlainTextResponse)
