@@ -430,7 +430,7 @@ function renderCatalogo() {
         <h3 class="mt-1 line-clamp-2 text-sm font-semibold leading-5 sm:text-base">
           <a href="/producto/${p.id}" data-detalle="${p.id}" class="nombre-producto">${escaparHTML(p.nombre)}</a>
         </h3>
-        <p class="descripcion-tarjeta mt-1">${escaparHTML(p.descripcion)}</p>
+        <p class="descripcion-tarjeta mt-1">${escaparHTML(partirDescripcion(p.descripcion).resumen)}</p>
         <div class="mt-auto pt-4">
           <p class="precio text-xl leading-7">${cop(p.precio)}</p>
           <p class="stock mt-1 ${agotado ? "agotado" : "disponible"}">
@@ -970,9 +970,16 @@ function precargarFotos(p) {
   }
 }
 
+/** El resumen es la primera línea de la descripción; el resto, la descripción completa (RF-35). */
+function partirDescripcion(texto) {
+  const [resumen, ...resto] = texto.trim().split(/\r\n|\r|\n/);
+  return { resumen: resumen.trim(), completa: resto.join("\n").replace(/^\s*\n/, "") };
+}
+
 /** Lo marcado con data-dato se puede poner al día sin repintar la ficha (actualizarDetalle). */
 function renderDetalle(destino = $("detalle-contenido")) {
   const p = productoEnDetalle;
+  const { resumen, completa } = partirDescripcion(p.descripcion);
   const agotado = p.stock <= 0;
   const whatsapp = urlWhatsappProducto(p);
   const pedido = estado.confirmaciones[p.id]; // de «Comprar ahora»; también se ve si se agotó
@@ -993,7 +1000,7 @@ function renderDetalle(destino = $("detalle-contenido")) {
       <div class="columna-ficha flex flex-col gap-3 p-5 sm:p-6 sm:pt-14">
         <p data-dato="categoria" class="meta text-xs">${escaparHTML(p.categoria)}</p>
         <h2 id="detalle-nombre" data-dato="nombre" class="text-2xl font-bold leading-tight">${escaparHTML(p.nombre)}</h2>
-        <p data-dato="descripcion" class="meta whitespace-pre-line text-sm">${escaparHTML(p.descripcion)}</p>
+        <p data-dato="descripcion" class="meta text-sm">${escaparHTML(resumen)}</p>
         <div class="barra-compra">
           <div class="barra-precio sm:pt-2">
             <div>
@@ -1023,6 +1030,10 @@ function renderDetalle(destino = $("detalle-contenido")) {
         <button type="button" data-ver-carrito class="enlace cursor-pointer text-sm">Ver carrito</button>
       </div>
     </div>
+    <section data-dato="completa" class="ficha-completa" aria-labelledby="detalle-completa" ${completa ? "" : "hidden"}>${completa && `
+      <h3 id="detalle-completa" class="text-base font-bold">Descripción del producto</h3>
+      <p class="meta mt-2 whitespace-pre-line text-sm">${escaparHTML(completa)}</p>`}
+    </section>
     <footer data-dato="pie" class="pie pie-detalle">
       ${pie && `<div class="pie-grupos">${pie}</div>`}
       ${document.querySelector("#pie .pie-legal").outerHTML}

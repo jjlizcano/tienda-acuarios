@@ -152,7 +152,7 @@ def test_texto_de_la_bd_se_escapa_en_la_pagina_y_en_el_cliente(client):
     js = client.get("/static/js/tienda.js").text.replace("\r\n", "\n")
     inicio = js.index("function renderDetalle")
     funcion = js[inicio:js.index("\n}\n", inicio)]
-    for campo in ("p.nombre", "p.descripcion", "p.categoria", "whatsapp"):
+    for campo in ("p.nombre", "resumen", "completa", "p.categoria", "whatsapp"):  # la descripción, en dos partes (RF-35)
         assert f"escaparHTML({campo})" in funcion
     # La foto pasa por htmlFoto (RF-16 CA2), que escapa la URL y el texto alternativo. Desde RF-18,
     # renderDetalle la pide a fotoDetalleHTML, que elige la foto de la galería.

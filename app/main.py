@@ -290,7 +290,9 @@ def pagina_producto(producto_id: IdBD, request: Request, db: DB) -> HTMLResponse
         return html.escape(texto, quote=True)
 
     titulo = f"{producto.nombre} · Acuaviver"
-    descripcion = f"{producto.descripcion} · {formato_cop(producto.precio)} COP"
+    # La vista previa usa solo el resumen, la primera línea (RF-35 CA6); el JSON-LD, el texto completo.
+    resumen = re.split(r"\r\n|\r|\n", producto.descripcion.strip(), maxsplit=1)[0].strip()
+    descripcion = f"{resumen} · {formato_cop(producto.precio)} COP"
     # Sin foto propia no se anuncia imagen: la vista previa no muestra el bloque de placehold.co (RF-16 CA7).
     con_foto = not es_placeholder(producto.imagen_url)
     url = url_absoluta(request, f"/producto/{producto.id}")

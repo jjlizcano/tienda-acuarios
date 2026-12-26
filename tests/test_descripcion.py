@@ -1,5 +1,6 @@
 """RF-35: descripción de hasta 2.000 caracteres, con párrafos."""
 
+import json
 import re
 import shutil
 from pathlib import Path
@@ -258,3 +259,64 @@ def test_admin_cuenta_el_primer_parrafo(client):
     assert '.addEventListener("reset", () => setTimeout(() => actualizarCuentaDescripcion(campo)))' in js
     abrir = js[js.index("function abrirEdicion"):]
     assert "actualizarCuentaDescripcion(campos.descripcion)" in abrir[:abrir.index("\n}\n")]
+
+
+# ---------- CA4, CA5 y CA6: la ficha, las tarjetas y la vista previa ----------
+
+TRES_PARTES = "Resumen del filtro.\n\nDosificación: 5 ml.\nPrecauciones: ninguna."
+
+
+def funcion(js: str, nombre: str) -> str:
+    inicio = js.index(f"function {nombre}(")
+    return js[inicio:js.index("\n}\n", inicio)]
+
+
+def archivo(client, ruta: str) -> str:
+    return client.get(ruta).text.replace("\r\n", "\n")
+
+
+def test_la_vista_previa_usa_el_resumen_y_google_y_el_buscador_todo(client):
+    assert client.patch("/api/productos/1", json={"descripcion": TRES_PARTES}, headers=ADMIN).status_code == 200
+    pagina = client.get("/producto/1").text
+
+    for marca in ('name="description"', 'property="og:description"'):
+        [contenido] = re.findall(f'<meta {marca} content="([^"]*)">', pagina)
+        assert contenido.startswith("Resumen del filtro. · $") and "Dosificación" not in contenido
+
+    [datos] = re.findall(r'<script type="application/ld\+json">(.*?)</script>', pagina, re.S)
+    assert json.loads(datos)["description"] == TRES_PARTES
+    assert [p["id"] for p in client.get("/api/productos", params={"q": "precauciones"}).json()] == [1]
+
+
+def test_con_solo_resumen_la_vista_previa_lo_lleva_entero(client):
+    texto = "Solo un párrafo, " + "largo " * 45 + "y entero."
+    assert client.patch("/api/productos/1", json={"descripcion": texto}, headers=ADMIN).status_code == 200
+    [contenido] = re.findall(r'<meta property="og:description" content="([^"]*)">', client.get("/producto/1").text)
+    assert contenido.startswith(f"{texto} · $")
+
+
+def test_la_ficha_y_la_tarjeta_parten_la_descripcion(client):
+    js = archivo(client, "/static/js/tienda.js")
+    partir = funcion(js, "partirDescripcion")
+    assert r"split(/\r\n|\r|\n/)" in partir and r"replace(/^\s*\n/" in partir
+    assert "escaparHTML(partirDescripcion(p.descripcion).resumen)" in js  # la tarjeta
+    assert "escaparHTML(p.descripcion)" not in js
+
+
+def test_la_seccion_va_bajo_la_columna_y_antes_del_pie(client):
+    ficha = funcion(archivo(client, "/static/js/tienda.js"), "renderDetalle")
+    orden = ['data-dato="categoria"', 'data-dato="nombre"', 'data-dato="descripcion"', 'data-dato="precio"',
+             'data-dato="stock"', "data-ver-carrito", 'data-dato="completa"', 'data-dato="pie"']
+    posiciones = [ficha.index(parte) for parte in orden]
+    assert posiciones == sorted(posiciones)
+    seccion = ficha[ficha.index("<section"):ficha.index("</section>")]
+    assert '${completa ? "" : "hidden"}' in seccion and "${completa && `" in seccion  # sin título si no hay texto
+    assert re.search(r"<h3 [^>]*>Descripción del producto</h3>", seccion)  # el nombre del producto es h2
+    assert "whitespace-pre-line" in seccion and "<details" not in seccion
+
+
+def test_estilos_de_la_descripcion(client):
+    css = archivo(client, "/static/css/app.css")
+    assert '.columna-ficha > [data-dato="descripcion"], .ficha-completa { overflow-wrap: anywhere; }' in css
+    [regla] = re.findall(r"^  \.ficha-completa \{([^}]*)\}", css, re.M)
+    assert "border-top: var(--borde)" in regla and "display" not in regla  # `display` anularía `hidden`
