@@ -94,7 +94,8 @@ def test_la_compra_directa_no_se_guarda_en_el_navegador(js):
 def test_cerrar_el_panel_no_pierde_la_confirmacion(client, js):
     """Perderla invitaba a repetir la compra: dos pedidos y el doble de stock reservado."""
     comprar = funcion(js, "comprarAhora")
-    assert "estado.directa = estado.confirmaciones[producto.id] && !otraVez ? null : {" in comprar
+    assert "const guardada = estado.confirmaciones[producto.id] || (usaV1 && intentos.directaGuardada(producto.id));" in comprar
+    assert "estado.directa = guardada && !otraVez ? null : {" in comprar
     # Nada la descarta: solo otro pedido guardado del mismo producto ocupa su lugar.
     assert re.findall(r"estado\.confirmaciones\[?[^;\n]* = [^;\n]*;", js) == ["estado.confirmaciones[cual] = pedido;"]
     assert re.findall(r"ponerConfirmacion\((.*), null\)", js) == ['"carrito"', '"carrito"']
