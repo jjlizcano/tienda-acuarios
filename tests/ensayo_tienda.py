@@ -31,7 +31,7 @@ def probar(navegador, cliente, modo, movil, fallo):
     contexto.add_init_script("""window.open = () => ({
       close(){}, location: {set href(url){ window.navegaciones = (window.navegaciones||0)+1 }}
     });""")
-    retenidas, consultas = [], []
+    retenidas, consultas, creados = [], [], []
     retener_catalogo = False
 
     def red(route):
@@ -68,6 +68,10 @@ def probar(navegador, cliente, modo, movil, fallo):
             headers={k: v for k, v in req.headers.items() if k.startswith(("x-pedido", "idempotency", "content-type"))})
         if url.path == "/api/pedidos":
             mensajes.append(r.status_code)
+            if fallo == "recompra" and r.status_code == 201:
+                creados.append(r.json())
+                if len(creados) == 2:
+                    return route.abort()
             if fallo == "url":
                 contenido = r.json()
                 contenido["whatsapp_url"] = "https://wa.me.example.org/?text=x"
@@ -164,7 +168,7 @@ def probar(navegador, cliente, modo, movil, fallo):
             b = abrir("Dos")
         if fallo in ("denegado", "corrupto", "nulo", "invalido"):
             assert "carrito anterior" in a.locator("#intentos").text_content()
-        if fallo in ("directa_perdida", "directa_espera"):
+        if fallo in ("directa_perdida", "directa_espera", "recompra"):
             a.click("#cerrar-carrito")
             a.evaluate(f"abrirDetalle({id}, false, false)")
             a.click("[data-comprar-ahora]")
@@ -216,6 +220,36 @@ def probar(navegador, cliente, modo, movil, fallo):
             assert not altas and not a.is_checked('[name=autoriza_datos]')
             assert not leer_estado(a)["activa"] and a.evaluate("itemsCarrito()[0].cantidad===1")
             assert not errores
+            return
+        if fallo == "recompra":
+            titulo = a.locator("#confirmacion-titulo")
+            enlace = a.locator("#confirmacion-whatsapp")
+            a.wait_for_function("window.navegaciones===1 && !estado.enviando")
+            assert titulo.text_content() == f"Pedido #{creados[0]['id']} guardado"
+            assert enlace.get_attribute("href") == creados[0]["whatsapp_url"]
+            a.click("#confirmacion-otra")
+            a.fill("#form-pedido [name=cliente]", "Dos")
+            a.fill("#form-pedido [name=telefono]", "0000000")
+            a.check("#form-pedido [name=autoriza_datos]")
+            a.click("#btn-finalizar")
+            a.wait_for_function("""[...document.querySelectorAll('#intentos button')]
+                .filter(b => b.textContent === 'Recuperar WhatsApp').length === 2""", timeout=9000)
+            a.click("#cerrar-carrito")
+            a.click("[data-comprar-ahora]")
+            assert a.is_disabled("#btn-finalizar") and mensajes == [201, 201]
+            assert not titulo.text_content() and enlace.get_attribute("href") is None
+            assert a.locator("#intentos").text_content().count("última compra directa") == 1
+            a.get_by_text("Recuperar WhatsApp", exact=True).last.click()
+            a.fill("dialog [name=cliente]", "Dos")
+            a.fill("dialog [name=telefono]", "0000000")
+            a.check("dialog [name=autoriza_datos]")
+            a.get_by_text("Recuperar enlace").click()
+            a.wait_for_function("document.querySelector('#confirmacion-whatsapp').hasAttribute('href')")
+            assert titulo.text_content() == f"Pedido #{creados[1]['id']} guardado"
+            assert enlace.get_attribute("href") == creados[1]["whatsapp_url"]
+            assert mensajes == [201, 201, 200] and len(creados) == 2
+            assert altas[2].headers["idempotency-key"] == altas[1].headers["idempotency-key"]
+            assert stock() == producto["stock"] - 2 and not errores
             return
         if fallo in ("directa_perdida", "directa_espera"):
             if fallo == "directa_espera":
@@ -400,7 +434,7 @@ if __name__ == "__main__":
         for modo in (False, True):
             for movil in (False, True):
                 probar(navegador, cliente, modo, movil, "directa" if movil else "normal")
-        for fallo in ("retirada", "directa_perdida", "directa_espera", "carrera", "perdida", "ausente", "cerrar", "url", "bloqueo", "legado",
+        for fallo in ("retirada", "directa_perdida", "directa_espera", "recompra", "carrera", "perdida", "ausente", "cerrar", "url", "bloqueo", "legado",
                       "consentimiento", "rechazo", "recuperar", "denegado", "corrupto", "nulo",
                       "invalido", "politica", "espera", "fecha", "protocolo", "tope",
                       "revision", "foco", "reinicio"):

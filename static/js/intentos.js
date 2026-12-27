@@ -140,6 +140,11 @@ const intentos = (() => {
       if (guardada) {
         const id = guardada.items[0].producto_id;
         directasGuardadas.set(id, guardada);
+        // La consulta confirma la recompra sin devolver su enlace ni su número.
+        if (estado.confirmaciones[id] && !mismo(estado.confirmaciones[id], guardada)) {
+          ponerConfirmacion(id, null);
+          if (productoEnDetalle?.id === id && detalleAbierto()) actualizarDetalle(productoEnDetalle);
+        }
         // Al reabrir la ficha durante la consulta pudo cambiar el borrador.
         if (estado.directa?.id === id) estado.directa = null;
       }
@@ -537,12 +542,14 @@ const intentos = (() => {
       }, pausa || !listo);
     }
     for (const g of vista.guardadas) {
-      resumen(g, g.dudosa ? "Contacta con la tienda" : "Pedido guardado");
+      const ultima = g.directa && mismo(g, directasGuardadas.get(g.items[0].producto_id));
+      const texto = ultima ? "Pedido guardado (última compra directa de este producto en esta página)" : "Pedido guardado";
+      resumen(g, g.dudosa ? "Contacta con la tienda" : texto);
       if (!g.dudosa) boton("Recuperar WhatsApp", () => recuperar(g), !listo || g.esperarHasta > Date.now());
       const producto = productoEnDetalle;
       if (estado.panelDirecta && !estado.directa && producto?.stock > 0 &&
           producto.id === estado.idDirecta && !estado.confirmaciones[producto.id] &&
-          mismo(g, directasGuardadas.get(producto.id))) {
+          ultima && g.items[0].producto_id === producto.id) {
         boton("Comprar otra vez", () => comprarAhora(producto, true), !!i || !listo);
       }
       boton("Descartar enlace", async () => {

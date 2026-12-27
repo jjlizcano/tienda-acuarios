@@ -1121,6 +1121,7 @@ function pintarConfirmacion() {
   $("items-carrito").classList.toggle("hidden", Boolean(pedido));
   $("form-pedido").classList.toggle("hidden", Boolean(pedido));
   if (!pedido) {
+    $("confirmacion-titulo").textContent = "";
     $("confirmacion-whatsapp").removeAttribute("href"); // lleva el nombre y el teléfono
     return;
   }
