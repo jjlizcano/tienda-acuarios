@@ -5,6 +5,7 @@
 const intentos = (() => {
   let bd, canal, vista, copia, aviso = "", bloqueado = false, listo = false;
   let productos = new Map(), actualizado = false, serie = 0;
+  let directaPendiente;
   let hidratando = true, consentimiento = 0;
   const politica = document.documentElement.dataset.politica;
   const esperando = new Set();
@@ -133,6 +134,11 @@ const intentos = (() => {
     if (vista && vista.revision > s.revision) return;
     const cambio = forzar || vista?.revision !== s.revision;
     vista = s;
+    if (directaPendiente && !mismo(directaPendiente, s.activa)) {
+      if (estado.directa === directaPendiente.borrador &&
+          s.guardadas.some(g => mismo(g, directaPendiente))) estado.directa = null;
+      directaPendiente = null;
+    }
     if (!mismo(copia, s.activa)) copia = null;
     for (const [id, pedido] of Object.entries(estado.confirmaciones)) {
       if (pedido && !s.guardadas.some(g => mismo(g, pedido) && !g.dudosa)) {
@@ -244,7 +250,7 @@ const intentos = (() => {
 
   // Una referencia por operación permite que una consulta gane al alta
   // sin invalidar el alta cuando la consulta aún devuelve ausencia.
-  async function ejecutar(i, accion, cuerpo, ventana) {
+  async function ejecutar(i, accion, cuerpo, ventana, autorizacion = consentimiento) {
     const referencia = uuid();
     const operacion = cuerpo ? "alta" : accion;
     const turno = i.clave + operacion;
@@ -280,7 +286,19 @@ const intentos = (() => {
       if (!inicio.cambio) return;
       let p, espera, corregir;
       try {
-        p = await solicitar(i, accion, referencia, cuerpo);
+        // IndexedDB puede terminar después de que se retire la autorización.
+        if (["crear", "reintentar"].includes(accion) &&
+            (autorizacion !== consentimiento || !$("form-pedido").autoriza_datos.checked)) {
+          if (accion === "crear") {
+            // Nunca salió el primer POST. Devolver solo las unidades congeladas.
+            p = { estado: "cerrada", detail: "La autorización cambió. Tus datos no se enviaron." };
+          } else {
+            // El envío anterior aún podría llegar.
+            p = { estado: "ausente" };
+          }
+        } else {
+          p = await solicitar(i, accion, referencia, cuerpo);
+        }
       } catch (error) {
         espera = error.espera;
         corregir = error.corregir;
@@ -429,7 +447,8 @@ const intentos = (() => {
       if (autorizacion === consentimiento && form.autoriza_datos.checked) {
         copia = Object.freeze({ ...s.activa, cuerpo });
       }
-      const envio = ejecutar(s.activa, "crear", cuerpo, ventana);
+      if (directa) directaPendiente = { ...s.activa, borrador: estado.directa };
+      const envio = ejecutar(s.activa, "crear", cuerpo, ventana, autorizacion);
       ventana = null;
       await envio;
     } finally {

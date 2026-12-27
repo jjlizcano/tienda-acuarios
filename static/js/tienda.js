@@ -64,7 +64,7 @@ function agregarAlCarrito(producto) {
 }
 
 function cambiarCantidad(id, delta) {
-  if (estado.enviando) return;
+  if (estado.enviando && (!usaV1 || estado.panelDirecta)) return;
   if (estado.panelDirecta) {
     const { directa } = estado;
     directa.cantidad = Math.min(Math.max(directa.cantidad + delta, 1), topeDirecta(directa));
@@ -121,6 +121,7 @@ function renderCarrito() {
   // En v1 el control de cantidad respeta también el máximo por línea del servidor.
   const items = usaV1 ? itemsPanel().map(i => ({ ...i, stock: topeDirecta(i) })) : itemsPanel();
   const directa = estado.panelDirecta;
+  const bloquearCantidad = estado.enviando && (!usaV1 || directa);
   const subtotal = items.reduce((s, i) => s + i.precio * i.cantidad, 0);
 
   $("contador-carrito").textContent = contarUnidades(itemsCarrito()); // nunca la compra directa
@@ -150,10 +151,10 @@ function renderCarrito() {
         <div class="mt-2 flex items-center justify-between gap-2">
           <div class="cantidad">
             <button type="button" data-accion="restar" data-id="${i.id}" aria-label="Restar una unidad"
-              ${estado.enviando || (directa && i.cantidad <= 1) ? "disabled" : ""}>−</button>
+              ${bloquearCantidad || (directa && i.cantidad <= 1) ? "disabled" : ""}>−</button>
             <span>${i.cantidad}</span>
             <button type="button" data-accion="sumar" data-id="${i.id}" aria-label="Sumar una unidad"
-              ${estado.enviando || i.cantidad >= (directa ? topeDirecta(i) : i.stock) ? "disabled" : ""}>+</button>
+              ${bloquearCantidad || i.cantidad >= (directa ? topeDirecta(i) : i.stock) ? "disabled" : ""}>+</button>
           </div>
           <p class="precio text-sm">${cop(i.precio * i.cantidad)}</p>
         </div>

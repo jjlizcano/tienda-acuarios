@@ -72,7 +72,7 @@ def probar(navegador, cliente, modo, movil, fallo):
                 contenido = r.json()
                 contenido["whatsapp_url"] = "https://wa.me.example.org/?text=x"
                 return route.fulfill(status=201, headers=dict(r.headers), body=json.dumps(contenido))
-            if fallo == "perdida" and len(altas) == 1:
+            if fallo in ("perdida", "directa_perdida") and len(altas) == 1:
                 return route.abort()
             if fallo in ("carrera", "reinicio"):
                 retenidas.append((route, r))
@@ -164,10 +164,21 @@ def probar(navegador, cliente, modo, movil, fallo):
             b = abrir("Dos")
         if fallo in ("denegado", "corrupto", "nulo", "invalido"):
             assert "carrito anterior" in a.locator("#intentos").text_content()
-        if fallo == "directa":
+        if fallo in ("directa", "directa_perdida"):
             a.evaluate(f"comprarAhora(estado.productos.find(p=>p.id==={id}))")
         if fallo == "carrera":
             b = abrir("Dos")
+        if fallo == "retirada":
+            a.evaluate("""() => {
+                const put = IDBObjectStore.prototype.put;
+                IDBObjectStore.prototype.put = function(v, ...args) {
+                    if (v.activa && !v.activa.alta) {
+                        IDBObjectStore.prototype.put = put;
+                        document.querySelector('[name=autoriza_datos]').click();
+                    }
+                    return put.call(this, v, ...args);
+                };
+            }""")
         if fallo == "rechazo":
             cambio = cliente.patch(f"/api/productos/{id}", json={"stock": 0},
                                    headers={"X-Admin-Token": "token-de-prueba"})
@@ -195,6 +206,18 @@ def probar(navegador, cliente, modo, movil, fallo):
             b.wait_for_function("""[...document.querySelectorAll('#intentos button')]
                 .some(b => b.textContent === 'Consultar' && !b.disabled)""", timeout=8000)
             assert len(consultas) == 2 and not errores
+            return
+        if fallo == "retirada":
+            a.wait_for_function("!estado.enviando")
+            assert not altas and not a.is_checked('[name=autoriza_datos]')
+            assert not leer_estado(a)["activa"] and a.evaluate("itemsCarrito()[0].cantidad===1")
+            assert not errores
+            return
+        if fallo == "directa_perdida":
+            a.wait_for_function("document.body.innerText.includes('Recuperar WhatsApp')", timeout=9000)
+            assert a.evaluate("!estado.directa") and a.is_disabled("#btn-finalizar")
+            assert len(altas) == 1 and not errores
+            assert stock() == producto["stock"] - 1
             return
         if fallo == "politica":
             a.wait_for_function("document.querySelector('#intentos').textContent.includes('política')")
@@ -224,6 +247,14 @@ def probar(navegador, cliente, modo, movil, fallo):
         if fallo == "carrera":
             b.evaluate("document.querySelector('form').requestSubmit()")
             a.wait_for_function("document.body.innerText.includes('Consultar')")
+            a.evaluate(f"agregarAlCarrito(estado.productos.find(p=>p.id==={id}))")
+            a.wait_for_function("itemsCarrito().length === 1")
+            restar = a.locator('[data-accion="restar"]')
+            if restar.is_disabled():
+                retenidas.pop()[0].abort()
+                raise AssertionError("La pestaña emisora bloqueó una unidad extra")
+            restar.click()
+            a.wait_for_function("itemsCarrito().length === 0")
             b.evaluate(f"agregarAlCarrito(estado.productos.find(p=>p.id==={id}))")
             b.wait_for_function("itemsCarrito().length === 1")
             b.get_by_text("Consultar", exact=True).click()
@@ -348,7 +379,7 @@ if __name__ == "__main__":
         for modo in (False, True):
             for movil in (False, True):
                 probar(navegador, cliente, modo, movil, "directa" if movil else "normal")
-        for fallo in ("carrera", "perdida", "ausente", "cerrar", "url", "bloqueo", "legado",
+        for fallo in ("retirada", "directa_perdida", "carrera", "perdida", "ausente", "cerrar", "url", "bloqueo", "legado",
                       "consentimiento", "rechazo", "recuperar", "denegado", "corrupto", "nulo",
                       "invalido", "politica", "espera", "fecha", "protocolo", "tope",
                       "revision", "foco", "reinicio"):

@@ -100,10 +100,11 @@ def test_repintar_el_carrito_no_reactiva_el_envio_ni_las_cantidades(js):
     cuerpo = funcion(js, "renderCarrito")
     assert '$("btn-finalizar").disabled = estado.enviando || contarUnidades(items) === 0;' in cuerpo
     assert '"Guardando pedido…"' in cuerpo
-    assert '${estado.enviando || (directa && i.cantidad <= 1) ? "disabled" : ""}>−' in cuerpo
-    assert '${estado.enviando || i.cantidad >= (directa ? topeDirecta(i) : i.stock) ? "disabled" : ""}>+' in cuerpo
-    for nombre in ("cambiarCantidad", "sincronizarCarrito"):
-        assert "if (estado.enviando) return;" in funcion(js, nombre)
+    assert "const bloquearCantidad = estado.enviando && (!usaV1 || directa);" in cuerpo
+    assert '${bloquearCantidad || (directa && i.cantidad <= 1) ? "disabled" : ""}>−' in cuerpo
+    assert '${bloquearCantidad || i.cantidad >= (directa ? topeDirecta(i) : i.stock) ? "disabled" : ""}>+' in cuerpo
+    assert "if (estado.enviando && (!usaV1 || estado.panelDirecta)) return;" in funcion(js, "cambiarCantidad")
+    assert "if (estado.enviando) return;" in funcion(js, "sincronizarCarrito")
 
 
 @pytest.mark.parametrize("ruta", ("/", "/producto/1"))
