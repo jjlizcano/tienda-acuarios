@@ -1055,6 +1055,11 @@ function renderDetalle(destino = $("detalle-contenido")) {
       ${pie && `<div class="pie-grupos">${pie}</div>`}
       ${document.querySelector("#pie .pie-legal").outerHTML}
     </footer>`;
+  if (usaV1 && intentos.enPausa) {
+    const boton = destino.querySelector('[data-dato="comprar"]');
+    boton.disabled = true;
+    boton.textContent = "Pedidos en pausa";
+  }
   pintarEnCarrito(destino);
   if (destino === $("detalle-contenido")) medirBarra();
 }
@@ -1139,7 +1144,7 @@ function pintarConfirmacion() {
   $("confirmacion-whatsapp").href = pedido.whatsapp_url;
   if (usaV1) $("confirmacion-whatsapp").textContent = intentos.destino(pedido);
   const enFicha = directa && productoEnDetalle?.id === estado.idDirecta; // sin la ficha no se sabe qué queda
-  $("confirmacion-otra").classList.toggle("hidden", !enFicha || productoEnDetalle.stock <= 0);
+  $("confirmacion-otra").classList.toggle("hidden", !enFicha || productoEnDetalle.stock <= 0 || (usaV1 && intentos.enPausa));
 }
 
 function mostrarConfirmacion(pedido, directa, anterior = false) {

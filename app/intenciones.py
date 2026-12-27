@@ -27,6 +27,7 @@ from .schemas import PedidoIn, PedidoOut
 class Fase(Enum):
     TRADICIONAL = auto()
     ENSAYO_OPCIONAL = auto()
+    PAUSA_PREVIA = auto()
     PAUSA = auto()
     OBLIGATORIA = auto()
     TIENDA = auto()
@@ -39,8 +40,10 @@ def controlar_entrada(request: Request):
     # Durante la transición se conserva exactamente el contador anterior.
     if fase in (Fase.TRADICIONAL, Fase.ENSAYO_OPCIONAL) or request.scope["route"].path == "/api/pedidos":
         limitar_pedidos(request)
-    if fase == Fase.PAUSA and not request.url.path.endswith("/consultar"):
-        raise capacidad.ocupado()
+    if fase in (Fase.PAUSA_PREVIA, Fase.PAUSA) and not request.url.path.endswith("/consultar"):
+        if fase == Fase.PAUSA_PREVIA or request.url.path.endswith("/cerrar"):
+            raise capacidad.ocupado()
+        request.state.solo_recuperar = True
 
 
 class EstadoIntento(BaseModel):
@@ -84,6 +87,8 @@ def protocolo_opcional(
     referencia: str | None = Header(None, alias="X-Pedido-Referencia"),
 ) -> None:
     if clave is version is referencia is None:
+        if getattr(request.state, "solo_recuperar", False):
+            raise capacidad.ocupado()
         if fase not in (Fase.TRADICIONAL, Fase.ENSAYO_OPCIONAL):
             raise HTTPException(422, "Recarga la tienda. Si perdiste una respuesta anterior, "
                                      "verifica la compra con la tienda antes de repetirla.")
@@ -204,6 +209,16 @@ def cantidades(datos: PedidoIn) -> dict[int, int]:
     for item in datos.items:
         total[item.producto_id] = total.get(item.producto_id, 0) + item.cantidad
     return total
+
+
+def recuperar_en_pausa(db: Session, huella: bytes, datos: PedidoIn) -> Pedido:
+    # sqlite3 en modo legado no abre una instantánea al ejecutar SELECT.
+    # Leer huella, pedido y líneas sin reclamar, caducar ni ajustar stock.
+    db.connection().exec_driver_sql("BEGIN")
+    intento = db.get(IntencionPedido, huella)
+    if intento is None:
+        raise capacidad.ocupado()
+    return recuperar(db, intento, datos)
 
 
 def recuperar(db: Session, intento: IntencionPedido, datos: PedidoIn) -> Pedido:

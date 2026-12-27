@@ -79,7 +79,8 @@ def probar(navegador, cliente, modo, movil, fallo):
                 contenido = r.json()
                 contenido["whatsapp_url"] = "https://wa.me.example.org/?text=x"
                 return route.fulfill(status=201, headers=dict(r.headers), body=json.dumps(contenido))
-            if fallo in ("perdida", "directa_perdida", "directa_espera") and len(altas) == 1:
+            if fallo in ("perdida", "directa_perdida", "directa_espera", "pausa") and len(altas) == 1:
+                creados.append(r.json())
                 return route.abort()
             if fallo in ("carrera", "reinicio"):
                 retenidas.append((route, r))
@@ -192,7 +193,7 @@ def probar(navegador, cliente, modo, movil, fallo):
             b = abrir("Dos")
         if fallo in ("denegado", "corrupto", "nulo", "invalido"):
             assert "carrito anterior" in a.locator("#intentos").text_content()
-        if fallo in ("directa_perdida", "directa_espera", "recompra", "agotada"):
+        if fallo in ("directa_perdida", "directa_espera", "recompra", "agotada", "pausa"):
             a.click("#cerrar-carrito")
             a.evaluate(f"abrirDetalle({id}, false, false)")
             a.click("[data-comprar-ahora]")
@@ -301,7 +302,7 @@ def probar(navegador, cliente, modo, movil, fallo):
             assert mensajes == [201, 201, 200, 200] and len(creados) == 2
             assert stock() == producto["stock"] - 2 and not errores
             return
-        if fallo in ("directa_perdida", "directa_espera"):
+        if fallo in ("directa_perdida", "directa_espera", "pausa"):
             if fallo == "directa_espera":
                 a.wait_for_function("document.body.innerText.includes('Resultado incierto')")
                 a.click("#cerrar-carrito")
@@ -311,6 +312,38 @@ def probar(navegador, cliente, modo, movil, fallo):
             assert a.evaluate("!estado.directa") and a.is_disabled("#btn-finalizar")
             assert len(altas) == 1 and not errores
             assert stock() == producto["stock"] - 1
+            if fallo == "pausa":
+                intenciones.fase = intenciones.Fase.PAUSA
+                for pagina in (origen, f"{origen}producto/{id}"):
+                    if a.url != pagina:
+                        a.goto(pagina, wait_until="networkidle")
+                    antes = len(consultas)
+                    a.reload(wait_until="networkidle")
+                    print(a.url, "consultas", len(consultas) - antes, "v1",
+                          a.locator("html").get_attribute("data-pedidos"), "recuperar",
+                          a.get_by_text("Recuperar WhatsApp").count(), flush=True)
+                    assert len(consultas) > antes and a.locator("html").get_attribute("data-pedidos") == "1"
+                    if pagina == origen:
+                        a.evaluate("mostrarEnPanel(false); abrirCarrito(true)")
+                    else:
+                        assert a.is_disabled("[data-comprar-ahora]")
+                        a.click("[data-ver-pedido]")
+                    assert "en pausa" in a.locator("#intentos").text_content()
+                    assert a.is_disabled("#btn-finalizar")
+                    a.get_by_text("Recuperar WhatsApp").click()
+                    a.fill("dialog [name=cliente]", "Uno")
+                    a.fill("dialog [name=telefono]", "0000000")
+                    a.check("dialog [name=autoriza_datos]")
+                    a.get_by_text("Recuperar enlace").click()
+                    a.wait_for_function(f"estado.confirmaciones[{id}]")
+                    assert a.locator("#confirmacion-whatsapp").get_attribute("href") == creados[0]["whatsapp_url"]
+                    assert stock() == producto["stock"] - 1 and a.evaluate("!window.navegaciones")
+                assert mensajes == [201, 200, 200] and not errores
+                intenciones.fase = intenciones.Fase.TIENDA
+                a.goto(origen)
+                a.wait_for_function("!document.querySelector('#btn-finalizar').disabled")
+                assert stock() == producto["stock"] - 1 and not errores
+                return
             a.click("#cerrar-carrito")
             a.click("[data-comprar-ahora]")
             a.evaluate("document.querySelector('#btn-finalizar').click()")
@@ -486,7 +519,7 @@ if __name__ == "__main__":
         for modo in (False, True):
             for movil in (False, True):
                 probar(navegador, cliente, modo, movil, "directa" if movil else "normal")
-        for fallo in ("retirada", "directa_perdida", "directa_espera", "recompra", "agotada", "carrera", "perdida", "ausente", "cerrar", "url", "bloqueo", "legado",
+        for fallo in ("pausa", "retirada", "directa_perdida", "directa_espera", "recompra", "agotada", "carrera", "perdida", "ausente", "cerrar", "url", "bloqueo", "legado",
                       "consentimiento", "rechazo", "recuperar", "denegado", "corrupto", "nulo",
                       "invalido", "politica", "espera", "fecha", "protocolo", "tope",
                       "revision", "foco", "reinicio"):

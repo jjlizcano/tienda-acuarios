@@ -469,6 +469,38 @@ def test_contador_revierte_con_venta(client, corte, monkeypatch):
     assert enviar(client, "/cerrar", str(uuid4())).status_code == 503
 
 
+def test_pausa_publicada_solo_recupera_reservas_existentes(client, corte, monkeypatch):
+    monkeypatch.setattr(intenciones, "fase", intenciones.Fase.TIENDA)
+    alta = enviar(client).json()
+    antes = balance()
+    for fase in (intenciones.Fase.PAUSA_PREVIA, intenciones.Fase.PAUSA):
+        monkeypatch.setattr(intenciones, "fase", fase)
+        for ruta in ("/", "/producto/1"):
+            html = client.get(ruta).text
+            assert ('data-pausa="1"' in html) == (fase == intenciones.Fase.PAUSA)
+            assert ("intentos.js" in html) == (fase == intenciones.Fase.PAUSA)
+        assert enviar(client, "/consultar").json()["recuperable"]
+        assert client.post(RUTA, json=DATOS).status_code == 503
+        nueva = str(uuid4())
+        for sufijo in ("", "/cerrar"):
+            r = client.post(RUTA + sufijo, headers=cabeceras(nueva), json=DATOS)
+            assert r.status_code == 503 and "estado" not in r.json()
+        assert enviar(client, "/consultar", nueva).json()["estado"] == "ausente"
+        if fase == intenciones.Fase.PAUSA_PREVIA:
+            assert client.post(RUTA, headers=cabeceras(), json=DATOS).status_code == 503
+    assert enviar(client, cliente="Otro").status_code == 409
+    recuperada = enviar(client)
+    assert recuperada.status_code == 200 and recuperada.json()["repetido"]
+    assert recuperada.json()["whatsapp_url"] == alta["whatsapp_url"]
+    assert recuperada.json()["id"] == alta["id"]
+    limite = datetime.fromisoformat(alta["vence_en"])
+    monkeypatch.setattr(pedidos, "ahora", lambda: limite)
+    assert enviar(client).status_code == 409
+    assert balance() == antes
+    with SessionLocal() as db:
+        assert db.get(Pedido, alta["id"]).estado == pedidos.PENDIENTE
+
+
 def test_corte_proxy_drenaje_y_restauracion(client, corte, monkeypatch, tmp_path):
     assert "intentos.js" not in client.get("/").text
     assert enviar(client, "/consultar").json()["estado"] == "ausente"
@@ -493,7 +525,7 @@ def test_corte_proxy_drenaje_y_restauracion(client, corte, monkeypatch, tmp_path
     with ThreadPoolExecutor(1) as grupo:
         futuro = grupo.submit(enviar, client)
         assert inicio.wait(10)
-        monkeypatch.setattr(intenciones, "fase", intenciones.Fase.PAUSA)
+        monkeypatch.setattr(intenciones, "fase", intenciones.Fase.PAUSA_PREVIA)
         continuar.set()
         assert futuro.result().status_code == 201
     assert enviar(client, "/consultar").json()["estado"] == "creada"

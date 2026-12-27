@@ -9,6 +9,7 @@ const intentos = (() => {
   const directasGuardadas = new Map();
   let hidratando = true, consentimiento = 0;
   const politica = document.documentElement.dataset.politica;
+  const enPausa = document.documentElement.dataset.pausa === "1";
   const esperando = new Set();
   const maxEspera = 2147483; // Segundos, con margen para los 100 ms del temporizador.
   let repintado, verificando = false;
@@ -167,6 +168,7 @@ const intentos = (() => {
       }
     }
     if (!cambio || hidratando) return renderCarrito();
+    if (enPausa && productoEnDetalle && detalleAbierto()) actualizarDetalle(productoEnDetalle);
     actualizado = false;
     serie++;
     reconstruir();
@@ -190,7 +192,7 @@ const intentos = (() => {
   }
 
   function permite(items) {
-    return listo && actualizado && !bloqueado && !vista.activa && items.length <= 50 &&
+    return !enPausa && listo && actualizado && !bloqueado && !vista.activa && items.length <= 50 &&
       items.every(i => i.cantidad > 0 && i.cantidad <= topeDirecta(productos.get(i.id) ?? { stock: 0 }));
   }
 
@@ -215,12 +217,12 @@ const intentos = (() => {
   }
 
   // Volver a leer la versión publicada sin enviar el formulario ni la clave.
-  async function politicaVigente() {
+  async function politicaVigente(recuperando = false) {
     const pagina = await fetch("/", { cache: "no-store", redirect: "error", signal: AbortSignal.timeout(10000) });
     const html = await pagina.text();
     const raiz = html.match(/<html\b[^>]*>/i)?.[0];
     return pagina.ok && raiz?.includes('data-pedidos="1"') &&
-      raiz.includes('data-politica="' + politica + '"');
+      (recuperando || !raiz.includes('data-pausa="1"')) && raiz.includes('data-politica="' + politica + '"');
   }
 
   async function solicitar(i, accion, referencia, cuerpo) {
@@ -274,7 +276,8 @@ const intentos = (() => {
     const referencia = uuid();
     const operacion = cuerpo ? "alta" : accion;
     const turno = i.clave + operacion;
-    if (esperando.has(turno) || bloqueado || (!listo && accion !== "consultar")) {
+    if ((enPausa && !["consultar", "recuperar"].includes(accion)) ||
+        esperando.has(turno) || bloqueado || (!listo && accion !== "consultar")) {
       ventana?.close();
       return;
     }
@@ -282,7 +285,7 @@ const intentos = (() => {
     let navegar = false;
     try {
       if (cuerpo && accion !== "crear") {
-        if (!await politicaVigente().catch(() => false)) {
+        if (!await politicaVigente(accion === "recuperar").catch(() => false)) {
           copia = null;
           informar("Recarga y revisa la política antes de continuar.");
           return;
@@ -511,6 +514,7 @@ const intentos = (() => {
     if (vista && Object.keys(vista.lineas).length > 50) {
       panel.textContent = [aviso, "Reduce el carrito a 50 productos distintos."].filter(Boolean).join(" ");
     }
+    if (enPausa) panel.prepend("Pedidos en pausa. Puedes consultar y recuperar reservas vigentes. ");
     panel.hidden = !panel.textContent && !vista?.activa && !vista?.guardadas.length;
     if (!vista || bloqueado) return;
     clearTimeout(repintado);
@@ -542,10 +546,10 @@ const intentos = (() => {
       resumen(i, "En verificación. Los extras tienen disponibilidad provisional");
       const pausa = i.esperarHasta > Date.now();
       boton("Consultar", () => ejecutar(i, "consultar"), pausa);
-      if (i.ausente && mismo(copia, i) && $("form-pedido").autoriza_datos.checked) {
+      if (!enPausa && i.ausente && mismo(copia, i) && $("form-pedido").autoriza_datos.checked) {
         boton("Reintentar con los datos originales", () => ejecutar(i, "reintentar", copia.cuerpo), pausa || !!estado.enviando);
       }
-      boton("Cerrar intento", () => {
+      if (!enPausa) boton("Cerrar intento", () => {
         if (confirm("Puede impedir que se guarde un envío en curso. No cancela un pedido ya creado. ¿Cerrar intento?")) ejecutar(i, "cerrar");
       }, pausa || !listo);
     }
@@ -555,7 +559,7 @@ const intentos = (() => {
       resumen(g, g.dudosa ? "Contacta con la tienda" : texto);
       if (!g.dudosa) boton("Recuperar WhatsApp", () => recuperar(g), !listo || g.esperarHasta > Date.now());
       const producto = productoEnDetalle;
-      if (estado.panelDirecta && !estado.directa && producto?.stock > 0 &&
+      if (!enPausa && estado.panelDirecta && !estado.directa && producto?.stock > 0 &&
           producto.id === estado.idDirecta && !estado.confirmaciones[producto.id] &&
           ultima && g.items[0].producto_id === producto.id) {
         boton("Comprar otra vez", () => comprarAhora(producto, true), !!i || !listo);
@@ -635,5 +639,10 @@ const intentos = (() => {
     }
   }
 
-  return { directaGuardada: id => directasGuardadas.has(id), iniciar, enviar, editar, pintar, permite, catalogo, completarCatalogo, destino };
+  function directaGuardada(id) {
+    if (!enPausa) return directasGuardadas.has(id);
+    return vista?.guardadas.some(g => g.directa && !g.dudosa && g.items[0].producto_id === id);
+  }
+
+  return { enPausa, directaGuardada, iniciar, enviar, editar, pintar, permite, catalogo, completarCatalogo, destino };
 })();
