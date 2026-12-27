@@ -201,11 +201,18 @@ const intentos = (() => {
     return numero ? "Abrir WhatsApp con +" + numero : "Abrir WhatsApp y elegir contacto";
   }
 
+  // PedidoIn recorta White_Space en los extremos. A diferencia de trim(),
+  // elimina U+0085 y conserva U+FEFF.
+  function recortarExtremos(valor) {
+    return valor.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
+  }
+
   function pedidoValido(p, datos) {
     const url = new URL(p.whatsapp_url);
     const entero = n => Number.isSafeInteger(n) && n > 0;
     const cantidades = new Map(datos.items.map(i => [i.producto_id, i.cantidad]));
-    return entero(p.id) && p.cliente === datos.cliente.trim() && p.telefono === datos.telefono.trim() &&
+    return entero(p.id) && p.cliente === recortarExtremos(datos.cliente) &&
+      p.telefono === recortarExtremos(datos.telefono) &&
       typeof p.creado_en === "string" && Number.isFinite(Date.parse(p.creado_en)) &&
       /^https:\/\/wa\.me\/(?:\d{7,15})?\?text=/.test(p.whatsapp_url) &&
       url.origin === "https://wa.me" && !!url.searchParams.get("text") && !url.hash &&
@@ -440,8 +447,10 @@ const intentos = (() => {
     const revision = vista.revision;
     const autorizacion = consentimiento;
     const cuerpo = datos(form, items);
-    if ([...form.cliente.value.trim()].length < 2 || !/^[\d\s+()-]{7,30}$/.test(form.telefono.value.trim()) ||
-        !/^\d{7,15}$/.test(form.telefono.value.replace(/\D/g, ""))) {
+    const telefono = recortarExtremos(form.telefono.value);
+    if ([...recortarExtremos(form.cliente.value)].length < 2 ||
+        !/^[\d\p{White_Space}+()-]{7,30}$/u.test(telefono) ||
+        !/^\d{7,15}$/.test(telefono.replace(/\D/g, ""))) {
       informar("Revisa el nombre y el teléfono (7 a 15 dígitos).");
       return;
     }
@@ -492,7 +501,7 @@ const intentos = (() => {
     for (const label of $("form-pedido").querySelectorAll("label")) form.append(label.cloneNode(true));
     form.reset();
     form.telefono.maxLength = 30;
-    form.telefono.pattern = String.raw`(?=(?:\D*\d){7,15}\D*$)[\d\s+\(\)\-]+`;
+    form.telefono.pattern = String.raw`(?=(?:\D*\d){7,15}\D*$)[\d\p{White_Space}+\(\)\-]+`;
     form.telefono.title = "Usa de 7 a 15 dígitos";
     form.insertAdjacentHTML("beforeend", '<button class="btn btn-primario">Recuperar enlace</button> <button type="button" class="btn">Cancelar</button>');
     form.lastElementChild.onclick = () => dialogo.close();

@@ -186,6 +186,18 @@ def probar(navegador, cliente, modo, movil, fallo):
             assert not altas and not leer_estado(a)["activa"]
             assert a.evaluate("itemsCarrito()[0].cantidad===1") and a.is_enabled("#btn-finalizar")
             a.fill('[name=cliente]', "😀A")
+        if fallo in ("nombre_espacios", "telefono_espacios"):
+            if fallo == "nombre_espacios":
+                a.fill('[name=cliente]', "\u0085A\u0085")
+            else:
+                a.fill('[name=telefono]', "0000000\ufeff")
+            a.click("#btn-finalizar")
+            a.wait_for_function("document.querySelector('#intentos').textContent.includes('Revisa el nombre')")
+            assert not altas and not leer_estado(a)["activa"]
+            assert a.evaluate("itemsCarrito()[0].cantidad===1") and a.is_enabled("#btn-finalizar")
+            # PedidoIn conserva U+FEFF en el nombre y U+0085 en el interior.
+            a.fill('[name=cliente]', "\u0085\ufeffA\u0085B\ufeff\u0085")
+            a.fill('[name=telefono]', "\u0085000\u00850000\u0085")
         if fallo == "antigua":
             intenciones.fase = intenciones.Fase.OBLIGATORIA
             a.click("#btn-finalizar")
@@ -512,6 +524,19 @@ def probar(navegador, cliente, modo, movil, fallo):
         else:
             a.wait_for_function("window.navegaciones === 1")
             assert a.evaluate("itemsCarrito().length") == int(fallo == "directa")
+        if fallo == "telefono_espacios":
+            a.reload()
+            a.evaluate("mostrarEnPanel(false); abrirCarrito(true)")
+            a.get_by_text("Recuperar WhatsApp", exact=True).click()
+            a.fill("dialog [name=cliente]", "\ufeffA\u0085B\ufeff")
+            telefono = a.locator("dialog [name=telefono]")
+            telefono.fill("0000000\ufeff")
+            assert not telefono.evaluate("e => e.checkValidity()")
+            telefono.fill("000\u00850000")
+            a.check("dialog [name=autoriza_datos]")
+            a.get_by_text("Recuperar enlace").click()
+            a.wait_for_function("estado.confirmaciones.carrito")
+            assert mensajes == [201, 200] and a.evaluate("!window.navegaciones")
         assert stock() == producto["stock"] - 1
         assert mensajes.count(201) == 1
         assert not errores, errores
@@ -548,6 +573,7 @@ if __name__ == "__main__":
         for fallo in ("pausa", "retirada", "directa_perdida", "directa_espera", "recompra", "agotada", "carrera", "perdida", "ausente", "cerrar", "url", "bloqueo", "legado",
                       "consentimiento", "rechazo", "recuperar", "denegado", "corrupto", "nulo",
                       "invalido", "politica", "espera", "fecha", "protocolo", "tope",
-                      "revision", "foco", "reinicio", "protocolo_429", "nombre_unicode"):
+                      "revision", "foco", "reinicio", "protocolo_429", "nombre_unicode",
+                      "nombre_espacios", "telefono_espacios"):
             probar(navegador, cliente, True, False, fallo)
         navegador.close()
