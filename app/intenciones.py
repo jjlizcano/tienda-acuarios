@@ -3,6 +3,7 @@
 import hashlib
 import sqlite3
 from datetime import UTC, datetime
+from enum import Enum, auto
 from typing import Literal
 from uuid import UUID
 
@@ -17,13 +18,29 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 from starlette.exceptions import HTTPException as ErrorHTTP
 
-from . import pedidos
+from . import capacidad, pedidos
 from .limites import limitar_pedidos
 from .models import IntencionPedido, Pedido
 from .schemas import PedidoIn, PedidoOut
 
-# Solo los ensayos aislados habilitan v1 hasta proteger la capacidad (RF-36 CA5).
-V1_HABILITADA = False
+
+class Fase(Enum):
+    TRADICIONAL = auto()
+    ENSAYO_OPCIONAL = auto()
+    PAUSA = auto()
+    OBLIGATORIA = auto()
+    TIENDA = auto()
+
+
+fase = Fase.TRADICIONAL
+
+
+def controlar_entrada(request: Request):
+    # Durante la transición se conserva exactamente el contador anterior.
+    if fase in (Fase.TRADICIONAL, Fase.ENSAYO_OPCIONAL) or request.scope["route"].path == "/api/pedidos":
+        limitar_pedidos(request)
+    if fase == Fase.PAUSA and not request.url.path.endswith("/consultar"):
+        raise capacidad.ocupado()
 
 
 class EstadoIntento(BaseModel):
@@ -67,6 +84,9 @@ def protocolo_opcional(
     referencia: str | None = Header(None, alias="X-Pedido-Referencia"),
 ) -> None:
     if clave is version is referencia is None:
+        if fase not in (Fase.TRADICIONAL, Fase.ENSAYO_OPCIONAL):
+            raise HTTPException(422, "Recarga la tienda. Si perdiste una respuesta anterior, "
+                                     "verifica la compra con la tienda antes de repetirla.")
         return
     protocolo(request, clave, version, referencia)
 
@@ -83,10 +103,11 @@ def protocolo(
     identificador = _uuid(clave)
     if _uuid(referencia) == identificador:
         raise HTTPException(422, "Usa una referencia independiente de la clave.")
-    if not V1_HABILITADA:
+    if fase == Fase.TRADICIONAL:
         raise HTTPException(403, "El protocolo de pedidos v1 todavía no está disponible.")
     request.state.referencia = referencia
     request.state.huella = hashlib.sha256(identificador.bytes).digest()
+    capacidad.limitar(request, request.url.path.endswith("/consultar"))
 
 
 class RutaPrivada(APIRoute):
@@ -131,7 +152,7 @@ def error_interno():
 
 rutas = APIRouter(
     prefix="/api/pedidos", route_class=RutaPrivada,
-    dependencies=[Depends(limitar_pedidos)],
+    dependencies=[Depends(controlar_entrada)],
     responses={
         403: {"description": "Protocolo v1 deshabilitado durante la transición"},
         422: {"description": "Solicitud o cabeceras inválidas"},
@@ -148,6 +169,8 @@ def reclamar(db: Session, huella: bytes) -> tuple[IntencionPedido, bool]:
         .on_conflict_do_nothing(index_elements=[IntencionPedido.huella])
     )
     instante = pedidos.ahora()
+    if alta.rowcount:
+        capacidad.reservar(db, instante)
     pedidos.caducar_en_transaccion(db, instante)
     intento = db.get_one(IntencionPedido, huella)
     if alta.rowcount:

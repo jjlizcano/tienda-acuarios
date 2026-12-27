@@ -241,7 +241,7 @@ def plantilla_tienda(etiquetas: list[str], descripcion: str | None = None) -> st
     así que nunca queda un marcador sin sustituir.
     """
     plantilla = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
-    if intenciones.V1_HABILITADA:
+    if intenciones.fase == intenciones.Fase.TIENDA:
         plantilla = plantilla.replace(
             '<html lang="es"', f'<html lang="es" data-pedidos="1" data-politica="{html.escape(VERSION_PRIVACIDAD)}"'
         ).replace(

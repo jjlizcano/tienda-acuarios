@@ -15,13 +15,16 @@ ruta = Path(temporal.name)
 os.environ.update(DATABASE_URL=f"sqlite:///{ruta / 'ensayo.db'}", MEDIA_DIR=str(ruta / "media"),
                   ADMIN_TOKEN="token-de-prueba", WHATSAPP_NUMBER="", URL_PUBLICA="")
 
-from app import intenciones
+from app import capacidad, intenciones
 from app.main import app
 from app.limites import PEDIDOS
 
 
 def probar(navegador, cliente, modo, movil, fallo):
-    intenciones.V1_HABILITADA = modo
+    intenciones.fase = intenciones.Fase.TIENDA if modo else intenciones.Fase.TRADICIONAL
+    ventana = capacidad.Ventana(100, 200, 300)
+    capacidad.presupuesto = capacidad.Presupuesto(ventana, ventana, ventana, 400, 500, 1)
+    capacidad.archivo_marcas = ruta / f"marcas-{modo}-{movil}-{fallo}.db"
     PEDIDOS.vaciar()
     contexto = navegador.new_context(is_mobile=movil, has_touch=movil,
         viewport={"width": 390, "height": 844} if movil else {"width": 1366, "height": 768})
@@ -156,6 +159,21 @@ def probar(navegador, cliente, modo, movil, fallo):
             assert a.is_disabled("#btn-finalizar") and not altas
             return
         a = abrir("Uno")
+        if fallo == "antigua":
+            intenciones.fase = intenciones.Fase.OBLIGATORIA
+            a.click("#btn-finalizar")
+            a.wait_for_function("document.body.textContent.includes('Recarga la tienda')")
+            assert mensajes == [422] and stock() == producto["stock"] and not errores
+            return
+        if fallo == "recargas":
+            for _ in range(21):
+                a.reload()
+                a.evaluate("mostrarEnPanel(false); abrirCarrito(true)")
+                a.wait_for_function("!document.getElementById('btn-finalizar').disabled")
+            assert len(consultas) == 22 and not altas
+            a.fill('[name=cliente]', "Uno")
+            a.fill('[name=telefono]', "0000000")
+            a.check('[name=autoriza_datos]')
         if fallo == "revision":
             b = abrir("Dos")
             retener_catalogo = True
@@ -463,6 +481,8 @@ def leer_estado(pagina):
 if __name__ == "__main__":
     with sync_playwright() as motor, TestClient(app) as cliente:
         navegador = motor.chromium.launch(executable_path=sys.argv[1] if len(sys.argv) > 1 else None)
+        probar(navegador, cliente, False, False, "antigua")
+        probar(navegador, cliente, True, False, "recargas")
         for modo in (False, True):
             for movil in (False, True):
                 probar(navegador, cliente, modo, movil, "directa" if movil else "normal")

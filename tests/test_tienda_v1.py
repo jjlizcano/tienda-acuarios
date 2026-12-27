@@ -4,7 +4,8 @@ from app.legal import VERSION_PRIVACIDAD
 
 def test_plantillas_solo_anuncian_v1_en_ensayos(client, monkeypatch):
     for habilitada in (False, True):
-        monkeypatch.setattr(intenciones, "V1_HABILITADA", habilitada)
+        monkeypatch.setattr(intenciones, "fase", intenciones.Fase.TIENDA if habilitada
+                            else intenciones.Fase.TRADICIONAL)
         for ruta in ("/", "/producto/1"):
             pagina = client.get(ruta).text
             assert ('data-pedidos="1"' in pagina) == habilitada
