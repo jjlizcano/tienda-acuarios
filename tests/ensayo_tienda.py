@@ -12,6 +12,9 @@ from playwright.sync_api import sync_playwright
 
 temporal = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
 ruta = Path(temporal.name)
+for nombre in list(os.environ):
+    if nombre.startswith("PEDIDOS_V1_"):
+        del os.environ[nombre]
 os.environ.update(DATABASE_URL=f"sqlite:///{ruta / 'ensayo.db'}", MEDIA_DIR=str(ruta / "media"),
                   ADMIN_TOKEN="token-de-prueba", WHATSAPP_NUMBER="", URL_PUBLICA="")
 
@@ -49,6 +52,8 @@ def probar(navegador, cliente, modo, movil, fallo):
             consultas.append(req)
             if fallo == "protocolo" and len(consultas) == 1:
                 return route.abort()
+            if fallo == "protocolo_429" and len(consultas) == 1:
+                return route.fulfill(status=429, headers={"Retry-After": "600"}, body="{}")
             if fallo == "reinicio" and len(consultas) == 2:
                 return route.abort()
         if fallo == "politica" and url.path == "/" and req.resource_type == "fetch":
@@ -115,6 +120,8 @@ def probar(navegador, cliente, modo, movil, fallo):
 
     def abrir(nombre):
         p = contexto.new_page()
+        if fallo == "protocolo_429":
+            p.clock.install()
         p.goto(origen)
         p.wait_for_function("estado.productos.length > 0")
         if nombre == "Uno":
@@ -122,7 +129,19 @@ def probar(navegador, cliente, modo, movil, fallo):
         p.evaluate("mostrarEnPanel(false); abrirCarrito(true)")
         if fallo == "protocolo":
             p.get_by_text("Reintentar verificación").click()
+        if fallo == "protocolo_429":
+            p.get_by_text("Espera a que se habilite", exact=False).first.wait_for()
+            boton = p.get_by_text("Reintentar verificación", exact=True)
+            assert boton.is_disabled() and p.is_disabled("#btn-finalizar")
+            p.clock.fast_forward(590_000)
+            assert boton.is_disabled()
+            boton.dispatch_event("click")
+            p.clock.fast_forward(11_000)
+            assert len(consultas) == 1 and boton.is_enabled() and not altas
+            boton.click()
         p.wait_for_function("!document.getElementById('btn-finalizar').disabled")
+        if fallo in ("protocolo", "protocolo_429"):
+            assert len(consultas) == 2
         p.fill('[name=cliente]', nombre)
         p.fill('[name=telefono]', "0000000")
         p.check('[name=autoriza_datos]')
@@ -160,6 +179,25 @@ def probar(navegador, cliente, modo, movil, fallo):
             assert a.is_disabled("#btn-finalizar") and not altas
             return
         a = abrir("Uno")
+        if fallo == "nombre_unicode":
+            a.fill('[name=cliente]', " 😀 ")
+            a.click("#btn-finalizar")
+            a.wait_for_function("document.querySelector('#intentos').textContent.includes('Revisa el nombre')")
+            assert not altas and not leer_estado(a)["activa"]
+            assert a.evaluate("itemsCarrito()[0].cantidad===1") and a.is_enabled("#btn-finalizar")
+            a.fill('[name=cliente]', "😀A")
+        if fallo in ("nombre_espacios", "telefono_espacios"):
+            if fallo == "nombre_espacios":
+                a.fill('[name=cliente]', "\u0085A\u0085")
+            else:
+                a.fill('[name=telefono]', "0000000\ufeff")
+            a.click("#btn-finalizar")
+            a.wait_for_function("document.querySelector('#intentos').textContent.includes('Revisa el nombre')")
+            assert not altas and not leer_estado(a)["activa"]
+            assert a.evaluate("itemsCarrito()[0].cantidad===1") and a.is_enabled("#btn-finalizar")
+            # PedidoIn conserva U+FEFF en el nombre y U+0085 en el interior.
+            a.fill('[name=cliente]', "\u0085\ufeffA\u0085B\ufeff\u0085")
+            a.fill('[name=telefono]', "\u0085000\u00850000\u0085")
         if fallo == "antigua":
             intenciones.fase = intenciones.Fase.OBLIGATORIA
             a.click("#btn-finalizar")
@@ -486,6 +524,19 @@ def probar(navegador, cliente, modo, movil, fallo):
         else:
             a.wait_for_function("window.navegaciones === 1")
             assert a.evaluate("itemsCarrito().length") == int(fallo == "directa")
+        if fallo == "telefono_espacios":
+            a.reload()
+            a.evaluate("mostrarEnPanel(false); abrirCarrito(true)")
+            a.get_by_text("Recuperar WhatsApp", exact=True).click()
+            a.fill("dialog [name=cliente]", "\ufeffA\u0085B\ufeff")
+            telefono = a.locator("dialog [name=telefono]")
+            telefono.fill("0000000\ufeff")
+            assert not telefono.evaluate("e => e.checkValidity()")
+            telefono.fill("000\u00850000")
+            a.check("dialog [name=autoriza_datos]")
+            a.get_by_text("Recuperar enlace").click()
+            a.wait_for_function("estado.confirmaciones.carrito")
+            assert mensajes == [201, 200] and a.evaluate("!window.navegaciones")
         assert stock() == producto["stock"] - 1
         assert mensajes.count(201) == 1
         assert not errores, errores
@@ -522,6 +573,7 @@ if __name__ == "__main__":
         for fallo in ("pausa", "retirada", "directa_perdida", "directa_espera", "recompra", "agotada", "carrera", "perdida", "ausente", "cerrar", "url", "bloqueo", "legado",
                       "consentimiento", "rechazo", "recuperar", "denegado", "corrupto", "nulo",
                       "invalido", "politica", "espera", "fecha", "protocolo", "tope",
-                      "revision", "foco", "reinicio"):
+                      "revision", "foco", "reinicio", "protocolo_429", "nombre_unicode",
+                      "nombre_espacios", "telefono_espacios"):
             probar(navegador, cliente, True, False, fallo)
         navegador.close()

@@ -10,6 +10,9 @@ os.environ["WHATSAPP_NUMBER"] = "573000000000"
 os.environ["ADMIN_TOKEN"] = "token-de-prueba"  # ficticio; sin él la administración da 403 (RF-5 CA2)
 os.environ["MEDIA_DIR"] = str(_tmp / "media")  # fotos subidas (RF-12), nunca en media/ del repo
 os.environ["URL_PUBLICA"] = ""
+for nombre in list(os.environ):
+    if nombre.startswith("PEDIDOS_V1_"):
+        del os.environ[nombre]
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

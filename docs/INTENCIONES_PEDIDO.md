@@ -1,6 +1,16 @@
 # RF-36 · Contrato del servidor durante la transición
 
-**V1 está deshabilitado por defecto.** Las solicitudes v1 válidas a creación, consulta y cierre reciben 403 antes de acceder a los pedidos. No hay variable de entorno ni cabecera para habilitarlo. Solo las pruebas aisladas cambian la fase y fijan un presupuesto ficticio. La activación exige revisión humana. El 403 no acredita un cierre ni autoriza a reenviar sin clave.
+**V1 está deshabilitado por defecto.** Sin variables `PEDIDOS_V1_`, la tienda sigue en modo tradicional. Las solicitudes v1 válidas a creación, consulta y cierre reciben 403 antes de acceder a los pedidos. La activación exige revisión humana. El 403 no acredita un cierre ni autoriza a reenviar sin clave.
+
+## Configuración de arranque
+
+El bloque comentado de `.env.example` contiene un ejemplo completo con cifras ficticias para aislamiento. Mantenerlo comentado hasta acordar el corte. Cada proceso lee el bloque al importar la aplicación, antes de migrar. Reiniciar todos los procesos con la misma configuración en cada cambio de fase.
+
+- `PEDIDOS_V1_FASE` admite exactamente `PAUSA_PREVIA`, `OBLIGATORIA`, `TIENDA` y `PAUSA`. Ni `ENSAYO_OPCIONAL` ni `TRADICIONAL` son valores configurables.
+- Los grupos `PEDIDOS_V1_NUEVAS`, `PEDIDOS_V1_CONSULTAS` y `PEDIDOS_V1_EXISTENTES` requieren cada uno los tres sufijos `_CLAVE`, `_IP` y `_GLOBAL`. Cada máximo se aplica por diez minutos. RF-27 conserva su límite independiente.
+- `PEDIDOS_V1_DIARIO`, `PEDIDOS_V1_TOTAL` y `PEDIDOS_V1_RESERVA_BYTES` fijan los cupos de huellas del día UTC y de toda la historia y la reserva de disco en bytes.
+
+Los doce límites admiten de 1 a 19 dígitos ASCII y valores entre 1 y 9223372036854775807. Una variable desconocida del bloque, un campo ausente o vacío o un valor inválido detienen el arranque. Para revertir tras publicar, conservar los límites y la base y cambiar la fase a `PAUSA` según la lista de corte. Quitar el bloque volvería a admitir altas tradicionales.
 
 La migración 0012 añade una tabla vacía sobre 0011. Un pedido anterior conserva su historial y carece de clave. El carrito y «Comprar ahora» de RF-34 siguen usando el mismo POST sin cabeceras y sin protección frente a reintentos. La garantía exige una misma clave en una misma historia de la base. Una compra nueva, incluso idéntica, lleva otra clave.
 
