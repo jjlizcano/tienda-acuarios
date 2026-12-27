@@ -265,7 +265,8 @@ function comprarAhora(producto, otraVez = false) {
   }
   terminarTransicion(); // lo que crece quedaría sobre el panel
   estado.idDirecta = producto.id;
-  estado.directa = estado.confirmaciones[producto.id] && !otraVez ? null : { ...producto, cantidad: 1 };
+  const guardada = estado.confirmaciones[producto.id] || (usaV1 && intentos.directaGuardada(producto.id));
+  estado.directa = guardada && !otraVez ? null : { ...producto, cantidad: 1 };
   $("error-pedido").classList.add("hidden"); // el de una compra directa anterior
   mostrarEnPanel(true);
   $("form-pedido").scrollTop = 0;

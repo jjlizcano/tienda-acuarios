@@ -6,6 +6,7 @@ const intentos = (() => {
   let bd, canal, vista, copia, aviso = "", bloqueado = false, listo = false;
   let productos = new Map(), actualizado = false, serie = 0;
   let directaPendiente;
+  const directasGuardadas = new Map();
   let hidratando = true, consentimiento = 0;
   const politica = document.documentElement.dataset.politica;
   const esperando = new Set();
@@ -135,9 +136,17 @@ const intentos = (() => {
     const cambio = forzar || vista?.revision !== s.revision;
     vista = s;
     if (directaPendiente && !mismo(directaPendiente, s.activa)) {
-      if (estado.directa === directaPendiente.borrador &&
-          s.guardadas.some(g => mismo(g, directaPendiente))) estado.directa = null;
+      const guardada = s.guardadas.find(g => mismo(g, directaPendiente));
+      if (guardada) {
+        const id = guardada.items[0].producto_id;
+        directasGuardadas.set(id, guardada);
+        // Al reabrir la ficha durante la consulta pudo cambiar el borrador.
+        if (estado.directa?.id === id) estado.directa = null;
+      }
       directaPendiente = null;
+    }
+    for (const [id, referencia] of directasGuardadas) {
+      if (!s.guardadas.some(g => mismo(g, referencia))) directasGuardadas.delete(id);
     }
     if (!mismo(copia, s.activa)) copia = null;
     for (const [id, pedido] of Object.entries(estado.confirmaciones)) {
@@ -447,7 +456,7 @@ const intentos = (() => {
       if (autorizacion === consentimiento && form.autoriza_datos.checked) {
         copia = Object.freeze({ ...s.activa, cuerpo });
       }
-      if (directa) directaPendiente = { ...s.activa, borrador: estado.directa };
+      if (directa) directaPendiente = s.activa;
       const envio = ejecutar(s.activa, "crear", cuerpo, ventana, autorizacion);
       ventana = null;
       await envio;
@@ -530,6 +539,12 @@ const intentos = (() => {
     for (const g of vista.guardadas) {
       resumen(g, g.dudosa ? "Contacta con la tienda" : "Pedido guardado");
       if (!g.dudosa) boton("Recuperar WhatsApp", () => recuperar(g), !listo || g.esperarHasta > Date.now());
+      const producto = productoEnDetalle;
+      if (estado.panelDirecta && !estado.directa && producto?.stock > 0 &&
+          producto.id === estado.idDirecta && !estado.confirmaciones[producto.id] &&
+          mismo(g, directasGuardadas.get(producto.id))) {
+        boton("Comprar otra vez", () => comprarAhora(producto, true), !!i || !listo);
+      }
       boton("Descartar enlace", async () => {
         const { s } = await operar(s => {
           s.guardadas = s.guardadas.filter(x => !mismo(x, g));
@@ -605,5 +620,5 @@ const intentos = (() => {
     }
   }
 
-  return { iniciar, enviar, editar, pintar, permite, catalogo, completarCatalogo, destino };
+  return { directaGuardada: id => directasGuardadas.has(id), iniciar, enviar, editar, pintar, permite, catalogo, completarCatalogo, destino };
 })();
