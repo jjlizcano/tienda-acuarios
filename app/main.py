@@ -241,9 +241,10 @@ def plantilla_tienda(etiquetas: list[str], descripcion: str | None = None) -> st
     así que nunca queda un marcador sin sustituir.
     """
     plantilla = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
-    if intenciones.V1_HABILITADA:
+    if intenciones.fase in (intenciones.Fase.TIENDA, intenciones.Fase.PAUSA):
+        pausa = ' data-pausa="1"' if intenciones.fase == intenciones.Fase.PAUSA else ""
         plantilla = plantilla.replace(
-            '<html lang="es"', f'<html lang="es" data-pedidos="1" data-politica="{html.escape(VERSION_PRIVACIDAD)}"'
+            '<html lang="es"', f'<html lang="es" data-pedidos="1" data-politica="{html.escape(VERSION_PRIVACIDAD)}"{pausa}'
         ).replace(
             '<script src="/static/js/tienda.js">',
             '<script src="/static/js/intentos.js"></script>\n  <script src="/static/js/tienda.js">',
@@ -926,6 +927,13 @@ def crear_pedido(datos: PedidoIn, request: Request, response: Response, db: DB):
 
     V1 está deshabilitado por defecto. Sin las tres cabeceras se conserva el alta tradicional.
     """
+    if getattr(request.state, "solo_recuperar", False):
+        pedido = intenciones.recuperar_en_pausa(db, request.state.huella, datos)
+        response.status_code = 200
+        return intenciones.PedidoV1(
+            **respuesta_pedido(db, pedido).model_dump(), referencia=request.state.referencia,
+            repetido=True, vence_en=intenciones.vencimiento(pedido.creado_en),
+        )
     with SessionLocal() as previa:
         caducar_pendientes(previa)
     if not hasattr(request.state, "huella"):

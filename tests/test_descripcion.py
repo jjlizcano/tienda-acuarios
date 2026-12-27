@@ -132,9 +132,15 @@ def test_migracion_0011_conserva_todo(bd_vacia):
     assert columnas["descripcion"]["type"].length == 2000 and not columnas["descripcion"]["nullable"]
     with engine.connect() as conn:
         diferencias = compare_metadata(MigrationContext.configure(conn), Base.metadata)
-        assert [(op, tabla.name) for op, tabla in diferencias] == [("add_table", "intenciones_pedido")]
+        assert sorted((op, tabla.name) for op, tabla in diferencias) == [
+            ("add_table", "cupo_intenciones"), ("add_table", "intenciones_pedido")
+        ]
     comprobar_restricciones(categoria)
     command.upgrade(configuracion_alembic(), "0012")
+    with engine.connect() as conn:
+        diferencias = compare_metadata(MigrationContext.configure(conn), Base.metadata)
+        assert [(op, tabla.name) for op, tabla in diferencias] == [("add_table", "cupo_intenciones")]
+    command.upgrade(configuracion_alembic(), "0013")
     with engine.connect() as conn:
         assert compare_metadata(MigrationContext.configure(conn), Base.metadata) == []
 

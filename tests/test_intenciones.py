@@ -1,7 +1,10 @@
 """RF-36. El cliente de pruebas comparte la app, nunca una sesión SQL entre peticiones."""
 
+import sqlite3
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from contextlib import closing
+from dataclasses import replace
+from datetime import datetime, timedelta
 from hashlib import sha256
 from threading import Barrier, Event
 from uuid import UUID, uuid4
@@ -11,7 +14,7 @@ from alembic import command
 from sqlalchemy import event, func, select
 from sqlalchemy.exc import IntegrityError
 
-from app import intenciones, main, pedidos
+from app import capacidad, intenciones, main, pedidos
 from app.database import SessionLocal, engine
 from app.migraciones import configuracion_alembic, migrar_bd
 from app.models import Configuracion, IntencionPedido, Pedido, Producto
@@ -26,8 +29,8 @@ DATOS = {
 
 
 @pytest.fixture(autouse=True)
-def habilitar_v1_en_ensayo(monkeypatch):
-    monkeypatch.setattr(intenciones, "V1_HABILITADA", True)
+def habilitar_v1_en_ensayo(monkeypatch, presupuesto_ficticio):
+    monkeypatch.setattr(intenciones, "fase", intenciones.Fase.ENSAYO_OPCIONAL)
 
 
 def cabeceras(clave=CLAVE):
@@ -330,7 +333,8 @@ def test_reanudar_0012_tras_interrupcion(bd_vacia):
     migrar_bd()
     migrar_bd()
     with engine.connect() as conn:
-        assert conn.exec_driver_sql("SELECT version_num FROM alembic_version").scalar() == "0012"
+        assert conn.exec_driver_sql("SELECT version_num FROM alembic_version").scalar() == "0013"
+        assert conn.exec_driver_sql("SELECT diario, total FROM cupo_intenciones").one() == (2, 2)
         assert conn.exec_driver_sql(consulta).all() == antes
 
 
@@ -349,3 +353,192 @@ def test_0012_rechaza_esquema_ajeno_sin_borrar(client, cambio):
     with engine.connect() as conn:
         assert conn.exec_driver_sql("SELECT version_num FROM alembic_version").scalar() == "0011"
         assert conn.exec_driver_sql("SELECT huella FROM intenciones_pedido").scalar() == bytes(32)
+
+
+@pytest.fixture
+def corte(monkeypatch, presupuesto_ficticio):
+    monkeypatch.setattr(intenciones, "fase", intenciones.Fase.OBLIGATORIA)
+    return presupuesto_ficticio
+
+
+def test_cupo_concurrente_sin_ip_reinicio_y_recuperacion(client, corte, monkeypatch, caplog):
+    monkeypatch.setattr(capacidad, "identificar_cliente", lambda _: None)
+    monkeypatch.setattr(capacidad, "presupuesto", replace(corte, total=5))
+    alta = enviar(client).json()
+    for _ in range(3):
+        assert enviar(client, "/cerrar", str(uuid4())).status_code == 200
+    assert "80 %" in caplog.text
+    barrera = Barrier(2)
+
+    def cerrar(clave):
+        barrera.wait(10)
+        return enviar(client, "/cerrar", clave)
+
+    claves = [str(uuid4()), str(uuid4())]
+    with ThreadPoolExecutor(2) as grupo:
+        respuestas = list(grupo.map(cerrar, claves))
+    assert sorted(r.status_code for r in respuestas) == [200, 503]
+    engine.dispose()
+    migrar_bd()
+    for clave, r in zip(claves, respuestas):
+        if r.status_code == 503:
+            assert "estado" not in r.json() and int(r.headers["retry-after"]) > 0
+            assert enviar(client, "/consultar", clave).json()["estado"] == "ausente"
+            assert enviar(client, clave=clave).status_code == 503
+        else:
+            assert enviar(client, "/cerrar", clave).json()["estado"] == "cerrada"
+    assert enviar(client).json()["id"] == alta["id"]
+    assert balance()[:2] == (5, 1)
+
+
+def test_reserva_y_dia_utc(client, corte, monkeypatch, caplog):
+    monkeypatch.setattr(capacidad, "presupuesto", replace(corte, diario=1))
+    assert enviar(client).status_code == 201
+    otra = str(uuid4())
+    assert enviar(client, "/cerrar", otra).status_code == 503
+    with monkeypatch.context() as m:
+        m.setattr(capacidad, "presupuesto", replace(corte, reserva_bytes=10**30))
+        assert enviar(client, "/cerrar", otra).status_code == 503
+        assert "reserva de disco" in caplog.text
+        assert enviar(client).status_code == 200
+        assert enviar(client, "/consultar", otra).json()["estado"] == "ausente"
+    manana = pedidos.ahora() + timedelta(days=1)
+    monkeypatch.setattr(pedidos, "ahora", lambda: manana)
+    assert enviar(client, "/cerrar", otra).status_code == 200
+    with engine.connect() as conn:
+        assert conn.exec_driver_sql("SELECT diario, total FROM cupo_intenciones").one() == (1, 2)
+
+
+@pytest.mark.parametrize("dimension", ["ip", "clave", "global_"])
+def test_ventana_compartida_y_reserva(client, corte, monkeypatch, dimension):
+    limite = replace(corte.nuevas, **{dimension: 1})
+    monkeypatch.setattr(capacidad, "presupuesto", replace(corte, nuevas=limite))
+    if dimension != "ip":
+        monkeypatch.setattr(capacidad, "identificar_cliente", lambda _: None)
+    # Una solicitud inválida deja la clave ausente y ocupa su ventana.
+    assert enviar(client, telefono="0").status_code == 422
+    engine.dispose()
+    clave = CLAVE if dimension == "clave" else str(uuid4())
+    r = enviar(client, "/cerrar", clave)
+    assert r.status_code == 429 and int(r.headers["retry-after"]) > 0
+    assert enviar(client, "/consultar", clave).json()["estado"] == "ausente"
+    futuro = capacidad.time.time() + 601
+    monkeypatch.setattr(capacidad.time, "time", lambda: futuro)
+    assert enviar(client, clave=clave).status_code == 201
+    assert enviar(client, clave=clave).status_code == 200
+
+
+def test_limite_global_concurrente_sin_ip(client, corte, monkeypatch):
+    monkeypatch.setattr(capacidad, "identificar_cliente", lambda _: None)
+    monkeypatch.setattr(capacidad, "presupuesto", replace(corte, nuevas=replace(corte.nuevas, global_=1)))
+    barrera = Barrier(2)
+
+    def cerrar(_):
+        barrera.wait(10)
+        return enviar(client, "/cerrar", str(uuid4())).status_code
+
+    with ThreadPoolExecutor(2) as grupo:
+        assert sorted(grupo.map(cerrar, range(2))) == [200, 429]
+    assert balance()[:2] == (1, 0)
+
+
+def test_recargas_no_consumen_altas_y_rf27_sobrevive_al_reinicio(client, corte):
+    from app.limites import PEDIDOS
+
+    for _ in range(21):
+        assert enviar(client, "/consultar", str(uuid4())).status_code == 200
+    assert enviar(client).status_code == 201
+    for _ in range(19):
+        assert enviar(client).status_code == 200
+    PEDIDOS.vaciar()
+    engine.dispose()
+    assert enviar(client).status_code == 429
+    assert enviar(client, "/consultar").json()["estado"] == "creada"
+    assert balance()[:2] == (1, 1)
+
+
+def test_contador_revierte_con_venta(client, corte, monkeypatch):
+    monkeypatch.setattr(capacidad, "presupuesto", replace(corte, total=1))
+    with monkeypatch.context() as m:
+        def fallo(*args):
+            raise RuntimeError()
+        m.setattr(main, "respuesta_pedido", fallo)
+        assert enviar(client).status_code == 500
+    assert balance()[:2] == (0, 0)
+    assert enviar(client).status_code == 201
+    assert enviar(client, "/cerrar", str(uuid4())).status_code == 503
+
+
+def test_pausa_publicada_solo_recupera_reservas_existentes(client, corte, monkeypatch):
+    monkeypatch.setattr(intenciones, "fase", intenciones.Fase.TIENDA)
+    alta = enviar(client).json()
+    antes = balance()
+    for fase in (intenciones.Fase.PAUSA_PREVIA, intenciones.Fase.PAUSA):
+        monkeypatch.setattr(intenciones, "fase", fase)
+        for ruta in ("/", "/producto/1"):
+            html = client.get(ruta).text
+            assert ('data-pausa="1"' in html) == (fase == intenciones.Fase.PAUSA)
+            assert ("intentos.js" in html) == (fase == intenciones.Fase.PAUSA)
+        assert enviar(client, "/consultar").json()["recuperable"]
+        assert client.post(RUTA, json=DATOS).status_code == 503
+        nueva = str(uuid4())
+        for sufijo in ("", "/cerrar"):
+            r = client.post(RUTA + sufijo, headers=cabeceras(nueva), json=DATOS)
+            assert r.status_code == 503 and "estado" not in r.json()
+        assert enviar(client, "/consultar", nueva).json()["estado"] == "ausente"
+        if fase == intenciones.Fase.PAUSA_PREVIA:
+            assert client.post(RUTA, headers=cabeceras(), json=DATOS).status_code == 503
+    assert enviar(client, cliente="Otro").status_code == 409
+    recuperada = enviar(client)
+    assert recuperada.status_code == 200 and recuperada.json()["repetido"]
+    assert recuperada.json()["whatsapp_url"] == alta["whatsapp_url"]
+    assert recuperada.json()["id"] == alta["id"]
+    limite = datetime.fromisoformat(alta["vence_en"])
+    monkeypatch.setattr(pedidos, "ahora", lambda: limite)
+    assert enviar(client).status_code == 409
+    assert balance() == antes
+    with SessionLocal() as db:
+        assert db.get(Pedido, alta["id"]).estado == pedidos.PENDIENTE
+
+
+def test_corte_proxy_drenaje_y_restauracion(client, corte, monkeypatch, tmp_path):
+    assert "intentos.js" not in client.get("/").text
+    assert enviar(client, "/consultar").json()["estado"] == "ausente"
+    for nombre in cabeceras():
+        h = cabeceras()
+        del h[nombre]
+        assert client.post(RUTA + "/consultar", headers=h).status_code == 422
+        assert client.post(RUTA, headers=h, json=DATOS).status_code == 422
+    r = client.post(RUTA, json=DATOS)
+    assert r.status_code == 422 and "Recarga" in r.json()["detail"]
+    assert balance()[:2] == (0, 0)
+    assert enviar(client, "/cerrar", str(uuid4())).status_code == 200
+    original = intenciones.reclamar
+    inicio, continuar = Event(), Event()
+
+    def en_vuelo(*args):
+        inicio.set()
+        assert continuar.wait(10)
+        return original(*args)
+
+    monkeypatch.setattr(intenciones, "reclamar", en_vuelo)
+    with ThreadPoolExecutor(1) as grupo:
+        futuro = grupo.submit(enviar, client)
+        assert inicio.wait(10)
+        monkeypatch.setattr(intenciones, "fase", intenciones.Fase.PAUSA_PREVIA)
+        continuar.set()
+        assert futuro.result().status_code == 201
+    assert enviar(client, "/consultar").json()["estado"] == "creada"
+    for ruta in ("", "/cerrar"):
+        assert client.post(RUTA + ruta, headers=cabeceras(), json=DATOS).status_code == 503
+    with closing(sqlite3.connect(engine.url.database)) as origen, closing(
+        sqlite3.connect(tmp_path / "copia.db")
+    ) as copia, closing(sqlite3.connect(tmp_path / "restaurada.db")) as destino:
+        origen.backup(copia)
+        copia.backup(destino)
+        assert destino.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+        assert not destino.execute("PRAGMA foreign_key_check").fetchall()
+        for tabla in ("intenciones_pedido", "cupo_intenciones", "pedidos", "pedido_items", "productos"):
+            sql = f"SELECT * FROM {tabla} ORDER BY rowid"
+            assert destino.execute(sql).fetchall() == origen.execute(sql).fetchall()
+        assert destino.execute("SELECT total FROM cupo_intenciones").fetchone() == (2,)

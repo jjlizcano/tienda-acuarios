@@ -6,6 +6,18 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .database import Base
 
 
+class CupoIntenciones(Base):
+    """Una fila, actualizada bajo el mismo bloqueo que la huella nueva."""
+
+    __tablename__ = "cupo_intenciones"
+    __table_args__ = (CheckConstraint("id = 1 AND total >= diario AND diario >= 0"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    dia: Mapped[str] = mapped_column(String(10))
+    diario: Mapped[int]
+    total: Mapped[int]
+
+
 class Categoria(Base):
     """Categorías del catálogo (RF-11), gestionadas desde /admin."""
 

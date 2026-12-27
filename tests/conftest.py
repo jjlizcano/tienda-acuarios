@@ -19,6 +19,17 @@ from app.limites import PEDIDOS, TOKEN_FALLIDO  # noqa: E402
 from app.main import app  # noqa: E402
 
 
+@pytest.fixture
+def presupuesto_ficticio(monkeypatch, tmp_path):
+    from app import capacidad
+
+    ventana = capacidad.Ventana(100, 200, 300)
+    p = capacidad.Presupuesto(ventana, ventana, ventana, 400, 500, 1)
+    monkeypatch.setattr(capacidad, "presupuesto", p)
+    monkeypatch.setattr(capacidad, "archivo_marcas", tmp_path / "marcas.db")
+    return p
+
+
 def vaciar_bd() -> None:
     """Borra todas las tablas, también `alembic_version` (no está en los modelos)."""
     Base.metadata.drop_all(engine)
