@@ -52,6 +52,8 @@ def probar(navegador, cliente, modo, movil, fallo):
             consultas.append(req)
             if fallo == "protocolo" and len(consultas) == 1:
                 return route.abort()
+            if fallo == "protocolo_429" and len(consultas) == 1:
+                return route.fulfill(status=429, headers={"Retry-After": "600"}, body="{}")
             if fallo == "reinicio" and len(consultas) == 2:
                 return route.abort()
         if fallo == "politica" and url.path == "/" and req.resource_type == "fetch":
@@ -118,6 +120,8 @@ def probar(navegador, cliente, modo, movil, fallo):
 
     def abrir(nombre):
         p = contexto.new_page()
+        if fallo == "protocolo_429":
+            p.clock.install()
         p.goto(origen)
         p.wait_for_function("estado.productos.length > 0")
         if nombre == "Uno":
@@ -125,7 +129,19 @@ def probar(navegador, cliente, modo, movil, fallo):
         p.evaluate("mostrarEnPanel(false); abrirCarrito(true)")
         if fallo == "protocolo":
             p.get_by_text("Reintentar verificación").click()
+        if fallo == "protocolo_429":
+            p.get_by_text("Espera a que se habilite", exact=False).first.wait_for()
+            boton = p.get_by_text("Reintentar verificación", exact=True)
+            assert boton.is_disabled() and p.is_disabled("#btn-finalizar")
+            p.clock.fast_forward(590_000)
+            assert boton.is_disabled()
+            boton.dispatch_event("click")
+            p.clock.fast_forward(11_000)
+            assert len(consultas) == 1 and boton.is_enabled() and not altas
+            boton.click()
         p.wait_for_function("!document.getElementById('btn-finalizar').disabled")
+        if fallo in ("protocolo", "protocolo_429"):
+            assert len(consultas) == 2
         p.fill('[name=cliente]', nombre)
         p.fill('[name=telefono]', "0000000")
         p.check('[name=autoriza_datos]')
@@ -163,6 +179,13 @@ def probar(navegador, cliente, modo, movil, fallo):
             assert a.is_disabled("#btn-finalizar") and not altas
             return
         a = abrir("Uno")
+        if fallo == "nombre_unicode":
+            a.fill('[name=cliente]', " 😀 ")
+            a.click("#btn-finalizar")
+            a.wait_for_function("document.querySelector('#intentos').textContent.includes('Revisa el nombre')")
+            assert not altas and not leer_estado(a)["activa"]
+            assert a.evaluate("itemsCarrito()[0].cantidad===1") and a.is_enabled("#btn-finalizar")
+            a.fill('[name=cliente]', "😀A")
         if fallo == "antigua":
             intenciones.fase = intenciones.Fase.OBLIGATORIA
             a.click("#btn-finalizar")
@@ -525,6 +548,6 @@ if __name__ == "__main__":
         for fallo in ("pausa", "retirada", "directa_perdida", "directa_espera", "recompra", "agotada", "carrera", "perdida", "ausente", "cerrar", "url", "bloqueo", "legado",
                       "consentimiento", "rechazo", "recuperar", "denegado", "corrupto", "nulo",
                       "invalido", "politica", "espera", "fecha", "protocolo", "tope",
-                      "revision", "foco", "reinicio"):
+                      "revision", "foco", "reinicio", "protocolo_429", "nombre_unicode"):
             probar(navegador, cliente, True, False, fallo)
         navegador.close()

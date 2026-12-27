@@ -12,7 +12,7 @@ const intentos = (() => {
   const enPausa = document.documentElement.dataset.pausa === "1";
   const esperando = new Set();
   const maxEspera = 2147483; // Segundos, con margen para los 100 ms del temporizador.
-  let repintado, verificando = false;
+  let repintado, verificando = false, verificarDesde = 0;
   const errorProtocolo = "No se pudo verificar el protocolo de pedidos.";
   const uuid = () => crypto.randomUUID();
   const mismo = (a, b) => a && b && a.clave === b.clave && a.generacion === b.generacion;
@@ -440,7 +440,7 @@ const intentos = (() => {
     const revision = vista.revision;
     const autorizacion = consentimiento;
     const cuerpo = datos(form, items);
-    if (form.cliente.value.trim().length < 2 || !/^[\d\s+()-]{7,30}$/.test(form.telefono.value.trim()) ||
+    if ([...form.cliente.value.trim()].length < 2 || !/^[\d\s+()-]{7,30}$/.test(form.telefono.value.trim()) ||
         !/^\d{7,15}$/.test(form.telefono.value.replace(/\D/g, ""))) {
       informar("Revisa el nombre y el teléfono (7 a 15 dígitos).");
       return;
@@ -518,8 +518,10 @@ const intentos = (() => {
     panel.hidden = !panel.textContent && !vista?.activa && !vista?.guardadas.length;
     if (!vista || bloqueado) return;
     clearTimeout(repintado);
-    const proxima = Math.min(...[vista.activa, ...vista.guardadas]
-      .map(i => i?.esperarHasta).filter(fecha => fecha > Date.now()));
+    const ahora = Date.now();
+    const fechas = [vista.activa, ...vista.guardadas].map(i => i?.esperarHasta);
+    if (!listo) fechas.push(verificarDesde);
+    const proxima = Math.min(...fechas.filter(fecha => fecha > ahora));
     if (Number.isFinite(proxima)) {
       repintado = setTimeout(pintar, Math.min(proxima - Date.now(), maxEspera * 1000) + 50);
     }
@@ -540,7 +542,9 @@ const intentos = (() => {
     }
     const i = vista.activa;
     if (!listo && !hidratando && !i) {
-      boton("Reintentar verificación", verificar, verificando);
+      const enEspera = verificarDesde > ahora;
+      if (enEspera) panel.append(" Espera a que se habilite el botón para volver a verificar. ");
+      boton("Reintentar verificación", verificar, verificando || enEspera);
     }
     if (i) {
       resumen(i, "En verificación. Los extras tienen disponibilidad provisional");
@@ -588,7 +592,7 @@ const intentos = (() => {
   }
 
   async function verificar() {
-    if (verificando || bloqueado || listo) return;
+    if (verificando || bloqueado || listo || Date.now() < verificarDesde) return;
     verificando = true;
     pintar();
     try {
@@ -596,7 +600,8 @@ const intentos = (() => {
       if (prueba.estado !== "ausente") throw Error();
       listo = true;
       if (aviso === errorProtocolo) aviso = "";
-    } catch {
+    } catch (error) {
+      if (error.espera) verificarDesde = Date.now() + error.espera * 1000;
       if (!aviso) aviso = errorProtocolo;
     } finally {
       verificando = false;
