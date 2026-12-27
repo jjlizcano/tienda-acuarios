@@ -68,7 +68,7 @@ def probar(navegador, cliente, modo, movil, fallo):
             headers={k: v for k, v in req.headers.items() if k.startswith(("x-pedido", "idempotency", "content-type"))})
         if url.path == "/api/pedidos":
             mensajes.append(r.status_code)
-            if fallo == "recompra" and r.status_code == 201:
+            if fallo in ("recompra", "agotada") and r.status_code == 201:
                 creados.append(r.json())
                 if len(creados) == 2:
                     return route.abort()
@@ -100,6 +100,12 @@ def probar(navegador, cliente, modo, movil, fallo):
     origen = "http://localhost/"
     producto = next(p for p in cliente.get("/api/productos").json() if p["stock"] >= 2)
     id = producto["id"]
+    if fallo == "agotada":
+        cambio = cliente.patch(f"/api/productos/{id}", json={"stock": 2},
+                               headers={"X-Admin-Token": "token-de-prueba"})
+        assert cambio.status_code == 200
+        producto = cambio.json()
+
     def stock():
         return cliente.get(f"/api/productos/{id}").json()["stock"]
 
@@ -168,7 +174,7 @@ def probar(navegador, cliente, modo, movil, fallo):
             b = abrir("Dos")
         if fallo in ("denegado", "corrupto", "nulo", "invalido"):
             assert "carrito anterior" in a.locator("#intentos").text_content()
-        if fallo in ("directa_perdida", "directa_espera", "recompra"):
+        if fallo in ("directa_perdida", "directa_espera", "recompra", "agotada"):
             a.click("#cerrar-carrito")
             a.evaluate(f"abrirDetalle({id}, false, false)")
             a.click("[data-comprar-ahora]")
@@ -221,7 +227,7 @@ def probar(navegador, cliente, modo, movil, fallo):
             assert not leer_estado(a)["activa"] and a.evaluate("itemsCarrito()[0].cantidad===1")
             assert not errores
             return
-        if fallo == "recompra":
+        if fallo in ("recompra", "agotada"):
             titulo = a.locator("#confirmacion-titulo")
             enlace = a.locator("#confirmacion-whatsapp")
             a.wait_for_function("window.navegaciones===1 && !estado.enviando")
@@ -235,7 +241,13 @@ def probar(navegador, cliente, modo, movil, fallo):
             a.wait_for_function("""[...document.querySelectorAll('#intentos button')]
                 .filter(b => b.textContent === 'Recuperar WhatsApp').length === 2""", timeout=9000)
             a.click("#cerrar-carrito")
-            a.click("[data-comprar-ahora]")
+            if fallo == "agotada":
+                a.wait_for_function("document.querySelector('[data-comprar-ahora]').disabled")
+                assert stock() == 0 and a.is_visible("[data-ver-pedido]")
+                a.click("[data-ver-pedido]")
+                assert not a.locator("#intentos").get_by_text("Comprar otra vez").count()
+            else:
+                a.click("[data-comprar-ahora]")
             assert a.is_disabled("#btn-finalizar") and mensajes == [201, 201]
             assert not titulo.text_content() and enlace.get_attribute("href") is None
             assert a.locator("#intentos").text_content().count("última compra directa") == 1
@@ -249,6 +261,26 @@ def probar(navegador, cliente, modo, movil, fallo):
             assert enlace.get_attribute("href") == creados[1]["whatsapp_url"]
             assert mensajes == [201, 201, 200] and len(creados) == 2
             assert altas[2].headers["idempotency-key"] == altas[1].headers["idempotency-key"]
+            assert stock() == producto["stock"] - 2 and not errores
+            if fallo == "agotada":
+                assert "hidden" in a.get_attribute("#confirmacion-otra", "class").split()
+                assert a.is_disabled("[data-comprar-ahora]")
+                return
+            a.click("#cerrar-carrito")
+            a.click("[data-ver-pedido]")
+            a.get_by_text("Recuperar WhatsApp", exact=True).first.click()
+            a.fill("dialog [name=cliente]", "Uno")
+            a.fill("dialog [name=telefono]", "0000000")
+            a.check("dialog [name=autoriza_datos]")
+            a.get_by_text("Recuperar enlace").click()
+            a.wait_for_function("url => document.querySelector('#confirmacion-whatsapp').href === url",
+                                arg=creados[0]["whatsapp_url"])
+            assert titulo.text_content() == f"Pedido #{creados[0]['id']} guardado"
+            a.click("#cerrar-carrito")
+            a.click("[data-ver-pedido]")
+            assert titulo.text_content() == f"Pedido #{creados[1]['id']} guardado"
+            assert enlace.get_attribute("href") == creados[1]["whatsapp_url"]
+            assert mensajes == [201, 201, 200, 200] and len(creados) == 2
             assert stock() == producto["stock"] - 2 and not errores
             return
         if fallo in ("directa_perdida", "directa_espera"):
@@ -434,7 +466,7 @@ if __name__ == "__main__":
         for modo in (False, True):
             for movil in (False, True):
                 probar(navegador, cliente, modo, movil, "directa" if movil else "normal")
-        for fallo in ("retirada", "directa_perdida", "directa_espera", "recompra", "carrera", "perdida", "ausente", "cerrar", "url", "bloqueo", "legado",
+        for fallo in ("retirada", "directa_perdida", "directa_espera", "recompra", "agotada", "carrera", "perdida", "ausente", "cerrar", "url", "bloqueo", "legado",
                       "consentimiento", "rechazo", "recuperar", "denegado", "corrupto", "nulo",
                       "invalido", "politica", "espera", "fecha", "protocolo", "tope",
                       "revision", "foco", "reinicio"):

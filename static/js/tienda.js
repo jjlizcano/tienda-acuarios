@@ -24,6 +24,7 @@ const estado = {
   // Pedidos guardados, para volver a su enlace de WhatsApp: el del carrito (RF-9 CA4) y, por id de producto,
   // el último de cada compra directa (RF-34 CA2). Llevan nombre y teléfono: solo en memoria.
   confirmaciones: { carrito: null },
+  consultaDirecta: null,
 };
 
 const MAX_POR_PRODUCTO = 99; // el tope del servidor (app/schemas.py)
@@ -240,7 +241,8 @@ function topeDirecta(item) {
  * Elige qué muestra el panel, antes de abrirlo. Al cerrarlo no cambia nada, o se vería el cambio mientras se
  * desliza: es al abrir el carrito cuando se descarta la compra directa, salvo que esté en camino.
  */
-function mostrarEnPanel(directa) {
+function mostrarEnPanel(directa, consulta = null) {
+  estado.consultaDirecta = consulta;
   if (directa !== estado.panelDirecta) $("error-pedido").classList.add("hidden"); // era del otro
   estado.panelDirecta = directa;
   if (!directa && !estado.enviando) {
@@ -996,6 +998,7 @@ function renderDetalle(destino = $("detalle-contenido")) {
   const { resumen, completa } = partirDescripcion(p.descripcion);
   const agotado = p.stock <= 0;
   const whatsapp = urlWhatsappProducto(p);
+  const recuperable = usaV1 && intentos.directaGuardada(p.id);
   const pedido = estado.confirmaciones[p.id]; // de «Comprar ahora»; también se ve si se agotó
   const pie = htmlPie(estado.configuracion); // el detalle tapa la tienda: lleva su propio pie (RF-24)
   destino.innerHTML = `
@@ -1040,7 +1043,7 @@ function renderDetalle(destino = $("detalle-contenido")) {
           </a>
           <button type="button" data-compartir class="btn btn-secundario">${SVG_COMPARTIR}Compartir</button>
         </div>
-        <button type="button" data-dato="pedido" data-ver-pedido ${pedido ? "" : "hidden"} class="enlace cursor-pointer text-sm">${pedido ? `Ver pedido #${pedido.id}` : ""}</button>
+        <button type="button" data-dato="pedido" data-ver-pedido ${pedido || recuperable ? "" : "hidden"} class="enlace cursor-pointer text-sm">${pedido ? `Ver pedido #${pedido.id}` : recuperable ? "Recuperar pedido" : ""}</button>
         <button type="button" data-ver-carrito class="enlace cursor-pointer text-sm">Ver carrito</button>
       </div>
     </div>
@@ -1116,7 +1119,8 @@ function ponerConfirmacion(cual, pedido) {
  */
 function pintarConfirmacion() {
   const directa = estado.panelDirecta;
-  const pedido = directa && estado.directa ? null : estado.confirmaciones[directa ? estado.idDirecta : "carrito"];
+  const pedido = directa && estado.directa ? null :
+    estado.consultaDirecta ?? estado.confirmaciones[directa ? estado.idDirecta : "carrito"];
   $("confirmacion").classList.toggle("hidden", !pedido);
   $("items-carrito").classList.toggle("hidden", Boolean(pedido));
   $("form-pedido").classList.toggle("hidden", Boolean(pedido));
@@ -1138,10 +1142,11 @@ function pintarConfirmacion() {
   $("confirmacion-otra").classList.toggle("hidden", !enFicha || productoEnDetalle.stock <= 0);
 }
 
-function mostrarConfirmacion(pedido, directa) {
-  ponerConfirmacion(directa ? estado.idDirecta : "carrito", pedido);
+function mostrarConfirmacion(pedido, directa, anterior = false) {
+  // Consultar una compra anterior solo cambia el panel actual.
+  if (!anterior) ponerConfirmacion(directa ? estado.idDirecta : "carrito", pedido);
   if (directa && productoEnDetalle) actualizarDetalle(productoEnDetalle); // «Ver pedido #N»
-  mostrarEnPanel(directa); // con la compra directa en camino pudo abrirse el carrito
+  mostrarEnPanel(directa, anterior ? pedido : null); // con la compra directa en camino pudo abrirse el carrito
   abrirCarrito(true); // pudo cerrarse mientras se guardaba el pedido
   $("confirmacion-titulo").focus({ preventScroll: true }); // el botón que tenía el foco ya no se ve
 }

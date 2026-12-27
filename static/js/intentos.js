@@ -128,6 +128,8 @@ const intentos = (() => {
     if (productoEnDetalle && detalleAbierto()) {
       const vigente = productos.get(productoEnDetalle.id);
       actualizarDetalle(vigente ?? { ...productoEnDetalle, stock: 0 });
+      pintar();
+      pintarConfirmacion();
     }
   }
 
@@ -152,6 +154,10 @@ const intentos = (() => {
     }
     for (const [id, referencia] of directasGuardadas) {
       if (!s.guardadas.some(g => mismo(g, referencia))) directasGuardadas.delete(id);
+    }
+    if (estado.consultaDirecta && !s.guardadas.some(g => mismo(g, estado.consultaDirecta) && !g.dudosa)) {
+      estado.consultaDirecta = null;
+      pintarConfirmacion();
     }
     if (!mismo(copia, s.activa)) copia = null;
     for (const [id, pedido] of Object.entries(estado.confirmaciones)) {
@@ -403,7 +409,9 @@ const intentos = (() => {
         }
         const form = $("form-pedido");
         if (navegar && datos(form, i.items) === cuerpo) form.reset();
-        mostrarConfirmacion({ ...p, clave: i.clave, generacion: i.generacion }, i.directa);
+        const reciente = i.directa && directasGuardadas.get(estado.idDirecta);
+        mostrarConfirmacion({ ...p, clave: i.clave, generacion: i.generacion }, i.directa,
+          reciente && !mismo(i, reciente));
         if (navegar && ventana) {
           ventana.opener = null;
           ventana.location.href = p.whatsapp_url;
