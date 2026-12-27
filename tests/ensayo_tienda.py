@@ -12,6 +12,9 @@ from playwright.sync_api import sync_playwright
 
 temporal = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
 ruta = Path(temporal.name)
+for nombre in list(os.environ):
+    if nombre.startswith("PEDIDOS_V1_"):
+        del os.environ[nombre]
 os.environ.update(DATABASE_URL=f"sqlite:///{ruta / 'ensayo.db'}", MEDIA_DIR=str(ruta / "media"),
                   ADMIN_TOKEN="token-de-prueba", WHATSAPP_NUMBER="", URL_PUBLICA="")
 

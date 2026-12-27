@@ -308,6 +308,7 @@ Verificación en navegador: los criterios de interfaz se recorrieron en el naveg
 ## Pendientes
 
 - [ ] **RF-36 · Un pedido por intento en una misma historia de SQLite**
+  - CA9 (verificado en `tests/test_arranque_pedidos.py`) · Al iniciar sin configuración se mantiene la tienda tradicional. Una configuración explícita de fase y límites permite preparar pausa previa, obligatoriedad, tienda y pausa. Si es incompleta, inválida o de ensayo, se rechaza antes de servir. Documentar las variables con ejemplos ficticios y probar el arranque y la reversión en aislamiento.
   - CA5 (pendiente de validación humana, etapa 3): ensayar límites compartidos por clave, IP disponible y global incluso sin IP. Con 21 recargas aún se puede comprar (H3). Cupos diario UTC y total atómicos, aviso al 80 % y por reserva de disco baja. Al agotarse, 503 solo para huellas nuevas, sin purga ni cierre ficticio. Comprobar recuperación y reinicio.
   - Corte y reversión (CA6 del plan, pendiente): ensayar respaldo, drenaje, consulta sin venta y rechazo 422 de clientes antiguos antes de publicar la interfaz. En pausa conservar consultas e historia incluidas las huellas sin venta. Sin activación hasta acordar capacidad, proxy, clientes y fecha.
   - CA6 (verificado en `tests/ensayo_tienda.py`): en ensayos v1 importar una vez la cesta en IndexedDB, comprobar protocolo y serializar por revisión y generación. Dos pestañas con formularios distintos solo pueden iniciar un envío. Bloquear ante fallo local, sin pasar al modo anterior.

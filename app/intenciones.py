@@ -1,7 +1,9 @@
 """RF-36. Protocolo opcional hasta el corte coordinado."""
 
 import hashlib
+import os
 import sqlite3
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from enum import Enum, auto
 from typing import Literal
@@ -33,7 +35,39 @@ class Fase(Enum):
     TIENDA = auto()
 
 
-fase = Fase.TRADICIONAL
+def configuracion_inicial(entorno: Mapping[str, str]) -> tuple[Fase, capacidad.Presupuesto | None]:
+    valores = {k: v for k, v in entorno.items() if k.startswith("PEDIDOS_V1_")}
+    if not valores:
+        return Fase.TRADICIONAL, None
+
+    permitidas = (Fase.PAUSA_PREVIA, Fase.OBLIGATORIA, Fase.TIENDA, Fase.PAUSA)
+    nombre = valores.pop("PEDIDOS_V1_FASE", None)
+    if nombre not in {f.name for f in permitidas}:
+        raise ValueError("PEDIDOS_V1_FASE ausente o no permitida")
+
+    def limite(campo: str) -> int:
+        variable = "PEDIDOS_V1_" + campo
+        valor = valores.pop(variable, "")
+        if not (1 <= len(valor) <= 19 and valor.isascii() and valor.isdecimal()
+                and 0 < int(valor) < 2**63):
+            raise ValueError(f"{variable} ausente o fuera de rango")
+        return int(valor)
+
+    def ventana(grupo: str) -> capacidad.Ventana:
+        return capacidad.Ventana(limite(grupo + "_CLAVE"), limite(grupo + "_IP"),
+                                 limite(grupo + "_GLOBAL"))
+
+    presupuesto = capacidad.Presupuesto(
+        nuevas=ventana("NUEVAS"), consultas=ventana("CONSULTAS"),
+        existentes=ventana("EXISTENTES"), diario=limite("DIARIO"),
+        total=limite("TOTAL"), reserva_bytes=limite("RESERVA_BYTES"),
+    )
+    if valores:
+        raise ValueError("Variable PEDIDOS_V1_ desconocida")
+    return Fase[nombre], presupuesto
+
+
+fase, capacidad.presupuesto = configuracion_inicial(os.environ)
 
 
 def controlar_entrada(request: Request):
