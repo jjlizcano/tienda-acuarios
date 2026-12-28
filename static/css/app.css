@@ -544,6 +544,27 @@
   [data-ficha] #toast:not(.opacity-0) { view-transition-name: aviso; }
 
   .tarjeta[data-en-ficha] { visibility: hidden; } /* su sitio queda vacío mientras es la ficha */
+  [data-en-viaje] { opacity: 0; } /* conserva el foco en el destino real */
+  [data-viaje-ficha] {
+    position: fixed;
+    z-index: 46;
+    overflow: hidden;
+    pointer-events: none;
+    background: var(--color-superficie);
+    box-shadow: var(--sombra-flotante);
+  }
+  [data-viaje-ficha] > * {
+    position: absolute;
+    inset: 0 auto auto 0;
+    transform-origin: top left;
+    transition: none;
+  }
+  [data-viaje-ficha] > :is(.tarjeta, .panel-detalle) {
+    max-height: none;
+    background: transparent;
+    box-shadow: none;
+    border-color: transparent;
+  }
 
   /* Confirmación de la eliminación definitiva (RF-20). */
   .dialogo-eliminar {

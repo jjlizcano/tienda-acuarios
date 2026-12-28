@@ -493,7 +493,8 @@ function detalleAbierto() {
 
 const DURACION_MS = 220; // nominal: con el arranque y el último cuadro no pasa de 300
 const CURVA = "cubic-bezier(.2, 0, 0, 1)";
-const LIMITE_TRANSICION_MS = 80; // si el navegador tarda más en empezar, se abre o cierra sin animar
+const LIMITE_TRANSICION_MS = 80; // si tarda más, se anima sin capturas
+let movimientoCaja;
 let transicion = null; // la que está en curso
 let movimientos = []; // los de moverPiezas
 let cambioPendiente = null; // el cambio de la ficha que aún espera a la transición
@@ -519,9 +520,12 @@ function quitarNombres() {
 }
 
 /** Aplica el cambio pendiente y salta la animación: lo último que se pidió manda. */
-function terminarTransicion() {
-  cambioPendiente?.();
-  transicion?.skipTransition();
+function terminarTransicion(interrumpir = true) {
+  if (interrumpir) {
+    movimientoCaja?.cancel();
+    cambioPendiente?.();
+    transicion?.skipTransition();
+  }
   transicion = null;
   for (const movimiento of movimientos) movimiento.cancel();
   movimientos = [];
@@ -540,24 +544,127 @@ function conTransicion(animar, marcar, cambiar) {
   document.documentElement.dataset.ficha = fichaAbierta ? "abriendo" : "cerrando";
   marcar();
   let limite;
+  let vencido = false;
   const aplicar = () => {
     if (cambioPendiente !== aplicar) return; // ya se aplicó
     cambioPendiente = null;
     clearTimeout(limite);
-    return cambiar(true);
+    return cambiar(true, vencido);
   };
   cambioPendiente = aplicar;
   const actual = document.startViewTransition(aplicar);
   transicion = actual;
-  // Si la transición no arranca a tiempo, se abre o cierra ya, sin animar.
+  // Sin esperar más por la captura del navegador, animamos el elemento de destino.
   limite = setTimeout(() => {
+    vencido = true;
     aplicar();
     actual.skipTransition();
   }, LIMITE_TRANSICION_MS);
   actual.ready.catch(() => {}); // se rechaza al saltarla
   actual.finished.finally(() => {
-    if (transicion === actual) terminarTransicion();
+    // Al saltar la captura, finished puede resolverse antes del primer cuadro de la copia.
+    if (transicion === actual) terminarTransicion(false);
   });
+}
+
+/** Sin capturas, dos copias inertes conservan el diseño de cada extremo dentro de una sola caja. */
+function moverCaja(elemento, tarjeta, ficha, cajaEn, enTarjeta, viajeEn) {
+  if (!puedeAnimar()) return;
+  const caja = document.createElement("div");
+  caja.dataset.viajeFicha = "";
+  caja.inert = true;
+  const animaciones = [];
+  const devolverFotos = [];
+  function animar(nodo, cuadro) {
+    // Como en moverPiezas, evita que el compositor adelante los textos a la caja.
+    const cuadros = PASOS.map((p, i) => ({
+      offset: fichaAbierta ? p : 1 - p, outlineOffset: `${p}px`, ...cuadro(p, i),
+    }));
+    const animacion = nodo.animate(fichaAbierta ? cuadros : cuadros.reverse(), {
+      duration: DURACION_MS, easing: CURVA, fill: "both",
+    });
+    animacion.pause();
+    animaciones.push(animacion);
+  }
+  animar(caja, (p) => {
+    const { left, top, width, height } = cajaEn(p);
+    const recorte = (tarjeta.techo - cajaEn(0).top) * (1 - p);
+    return {
+      left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px`,
+      borderRadius: `${tarjeta.esquinas + (ficha.esquinas - tarjeta.esquinas) * p}px`,
+      clipPath: `inset(${recorte}px -40px -40px)`,
+    };
+  });
+  for (const extremo of [tarjeta, ficha]) {
+    const copia = extremo.elemento.cloneNode(true);
+    copia.removeAttribute("data-en-ficha");
+    for (const nodo of [copia, ...copia.querySelectorAll("[id], [data-transicion]")]) {
+      nodo.removeAttribute("id");
+      nodo.removeAttribute("data-transicion");
+      nodo.style.viewTransitionName = "";
+    }
+    const marco = copia.querySelector(".imagen-producto");
+    marco.style.visibility = "hidden";
+    const origen = extremo.cajas.get("ficha-caja");
+    copia.style.width = `${origen.width}px`;
+    copia.style.height = `${origen.height}px`;
+    caja.append(copia);
+    const opacidad = extremo === tarjeta ? OPACIDAD_TARJETA : OPACIDAD_FICHA;
+    animar(copia, (p, i) => {
+      const base = cajaEn(p);
+      const sitio = extremo === tarjeta ? enTarjeta("ficha-caja", p) : base;
+      const x = sitio.left - base.left;
+      const y = sitio.top - base.top;
+      return { opacity: opacidad[i], transform: `translate(${x}px, ${y}px) scale(${sitio.width / origen.width})` };
+    });
+    const mismaFoto = tarjeta.foto === ficha.foto;
+    if (mismaFoto && extremo === tarjeta) continue;
+    const foto = marco.cloneNode(true);
+    foto.style.visibility = "";
+    // La copia de un img puede tardar varios cuadros en cargar incluso con la URL en caché.
+    // Conservamos la estructura original para las respuestas del catálogo que lleguen entretanto.
+    const imagen = (mismaFoto ? (fichaAbierta ? tarjeta : ficha) : extremo).imagen;
+    if (imagen instanceof HTMLImageElement && imagen.naturalWidth) {
+      const reserva = imagen.cloneNode();
+      imagen.replaceWith(reserva);
+      foto.replaceChildren(imagen);
+      devolverFotos.push(() => {
+        if (reserva.isConnected) reserva.replaceWith(imagen);
+      });
+    }
+    caja.prepend(foto);
+    animar(foto, (p, i) => {
+      const base = cajaEn(p);
+      const sitio = viajeEn("foto-fondo", p);
+      return {
+        left: `${sitio.left - base.left}px`, top: `${sitio.top - base.top}px`,
+        width: `${sitio.width}px`, height: `${sitio.height}px`,
+        opacity: mismaFoto ? 1 : Number(opacidad[i] > 0),
+      };
+    });
+  }
+  elemento.dataset.enViaje = "";
+  document.body.append(caja);
+  caja.querySelector(".panel-detalle").scrollTop = ficha.desplazamiento;
+  // La preparación de las copias no consume parte de los 220 ms.
+  const inicio = requestAnimationFrame(() => {
+    const ahora = performance.now();
+    for (const animacion of animaciones) animacion.startTime = ahora;
+  });
+  function limpiar() {
+    for (const devolver of devolverFotos) devolver();
+    caja.remove();
+    delete elemento.dataset.enViaje;
+    movimientoCaja = null;
+  }
+  movimientoCaja = {
+    cancel() {
+      cancelAnimationFrame(inicio);
+      for (const animacion of animaciones) animacion.cancel();
+      limpiar();
+    },
+  };
+  Promise.all(animaciones.map((a) => a.finished)).then(limpiar, () => {});
 }
 
 /** La tarjeta del producto, si el filtro no la quitó y se ve algo de ella bajo el encabezado. */
@@ -604,6 +711,9 @@ function marcarPiezas(piezas, techo = -Infinity) {
   const cajas = new Map(visibles.map(([nombre, elemento]) => [nombre, elemento.getBoundingClientRect()]));
   for (const [nombre, elemento] of visibles) nombrar(elemento, nombre);
   return {
+    elemento: piezas["ficha-caja"],
+    imagen: piezas["foto-producto"],
+    desplazamiento: piezas["ficha-caja"].scrollTop,
     cajas,
     techo: Math.max(techo, cajas.get("ficha-caja").top),
     esquinas: parseFloat(getComputedStyle(piezas["ficha-caja"]).borderTopLeftRadius),
@@ -642,7 +752,7 @@ function llevarCon(caja, marco, nuevo) {
  * caja; el de la tarjeta, con la foto. Mientras se ve el de la ficha, la foto ocupa justo su hueco en él:
  * si fuera en línea recta, en escritorio taparía el borde de los textos.
  */
-function moverPiezas(desde, hasta) {
+function moverPiezas(desde, hasta, sinCaptura = false) {
   const [tarjeta, ficha] = fichaAbierta ? [desde, hasta] : [hasta, desde];
   const entre = (inicio, fin, p) => inicio + (fin - inicio) * p;
   const mezclar = (a, b, p) => Object.fromEntries(
@@ -661,6 +771,7 @@ function moverPiezas(desde, hasta) {
   const enTarjeta = (nombre, p) => llevarCon(tarjeta.cajas.get(nombre), tarjeta.cajas.get("foto-fondo"), viajeEn("foto-fondo", p));
   const relevo = enTarjeta("ficha-caja", RELEVO);
   altoRelevo = relevo.top + relevo.height - cajaEn(RELEVO).top;
+  if (sinCaptura) return moverCaja(hasta.elemento, tarjeta, ficha, cajaEn, enTarjeta, viajeEn);
 
   const efectos = [];
   const animar = (pseudoElement, cuadroEn) => {
@@ -740,7 +851,7 @@ function mostrarDetalle(animar) {
     tarjeta = tarjetaALaVista(id);
     if (!tarjeta) return;
     desde = marcarTarjeta(tarjeta);
-  }, (animado) => {
+  }, (animado, vencido) => {
     quitarNombres();
     soltarTarjeta();
     $("detalle").classList.replace("hidden", "flex");
@@ -750,6 +861,7 @@ function mostrarDetalle(animar) {
     if (!animado || !tarjeta) return;
     tarjeta.dataset.enFicha = "";
     const hasta = marcarFicha();
+    if (vencido) return moverPiezas(desde, hasta, true);
     transicion?.ready.then(() => moverPiezas(desde, hasta), () => {});
     // Sin decodificar, la foto de la ficha podría salir en blanco; se espera poco.
     const foto = $("galeria-foto").querySelector("img");
@@ -850,13 +962,14 @@ function ocultarDetalle(animar = true) {
     if (!tarjeta) return;
     tarjeta.dataset.enFicha = ""; // si se entró directo, aún se ve detrás de la ficha
     desde = marcarFicha();
-  }, (animado) => {
+  }, (animado, vencido) => {
     quitarNombres();
     soltarTarjeta();
     $("detalle").classList.replace("flex", "hidden");
     actualizarBloqueoFondo();
     if (!animado || !tarjeta) return;
     const hasta = marcarTarjeta(tarjeta);
+    if (vencido) return moverPiezas(desde, hasta, true);
     transicion?.ready.then(() => moverPiezas(desde, hasta), () => {});
   });
   // «Atrás» con la compra directa abierta cierra las dos: sin su ficha, no hay a dónde volver.

@@ -154,6 +154,21 @@ def test_sin_soporte_con_menos_movimiento_o_entrada_directa_no_se_anima(js):
     assert "abrirDetalle(idProductoEnRuta(), false, false)" in js
 
 
+def test_si_vence_la_captura_se_mueve_la_caja_al_abrir_y_al_cerrar(js):
+    transicion = funcion(js, "conTransicion")
+    assert "let vencido = false;" in transicion
+    assert "return cambiar(true, vencido);" in transicion
+    assert "vencido = true;\n    aplicar();\n    actual.skipTransition();" in transicion
+    for nombre in ("mostrarDetalle", "ocultarDetalle"):
+        assert "if (vencido) return moverPiezas(desde, hasta, true);" in funcion(js, nombre)
+    assert "if (sinCaptura) return moverCaja(hasta.elemento" in funcion(js, "moverPiezas")
+    mover = funcion(js, "moverCaja")
+    assert mover.index("if (!puedeAnimar()) return;") < mover.index("nodo.animate(")
+    assert "sitio.width / origen.width" in mover
+    assert "duration: DURACION_MS" in mover
+    assert "movimientoCaja?.cancel();" in funcion(js, "terminarTransicion")
+
+
 def test_el_toque_no_espera_a_la_animacion_ni_a_la_respuesta(js):
     limite = int(re.search(r"const LIMITE_TRANSICION_MS = (\d+);", js).group(1))
     assert limite < 100
