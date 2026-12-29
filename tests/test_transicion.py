@@ -37,10 +37,12 @@ def test_la_caja_y_la_foto_llevan_el_mismo_nombre_en_los_dos_extremos(js):
     abrir, cerrar = funcion(js, "mostrarDetalle"), funcion(js, "ocultarDetalle")
     assert abrir.index("marcarTarjeta(") < abrir.index("marcarFicha()")
     assert cerrar.index("marcarFicha()") < cerrar.index("marcarTarjeta(")
-    # Antes de nombrar el otro extremo se quita el anterior: dos iguales anulan la transición.
     for cuerpo in (abrir, cerrar):
-        assert cuerpo.index("quitarNombres();") < cuerpo.rindex("classList.replace(")
-        assert "if (!animado || !tarjeta) return;" in cuerpo  # tarjeta fuera de la vista: solo se desvanece
+        assert "if (!tarjeta) return fundirFicha(" in cuerpo
+        assert "moverPiezas(desde, hasta);" in cuerpo
+    fundir = funcion(js, "fundirFicha")
+    assert "fichaAbierta ? [0, 1] : [1, 0]" in fundir
+    assert "copiaInerte(detalle)" in fundir and "capa.remove()" in fundir
 
 
 def test_los_textos_no_viajan_van_dentro_de_la_caja(js, css):
@@ -48,12 +50,12 @@ def test_los_textos_no_viajan_van_dentro_de_la_caja(js, css):
     piezas = funcion(js, "piezasDeTarjeta") + funcion(js, "piezasDeFicha")
     for texto_suelto in (".meta", "h3", ".descripcion-tarjeta", ".precio", ".stock", "data-dato"):
         assert texto_suelto not in piezas
-    inicio = css.index("::view-transition-image-pair(ficha-caja)")
+    inicio = css.index("[data-viaje-ficha] {")
     assert "overflow: hidden;" in css[inicio:css.index("}", inicio)]
-    # A lo ancho y con su alto natural: no se estiran.
-    inicio = css.index("::view-transition-old(ficha-caja), ::view-transition-new(ficha-caja) {")
-    contenido = css[inicio:css.index("}", inicio)]
-    assert "width: 100%;" in contenido and "height: auto;" in contenido
+    mover = funcion(js, "moverCaja")
+    assert "copiaInerte(extremo.elemento)" in mover
+    assert "escala = sitio.width / origen.width" in mover
+    assert "scale(${escala / sx}, ${escala / sy})" in mover
 
 
 def test_un_contenido_deja_su_sitio_al_otro_sin_verse_los_dos_ni_quedar_vacia(js):
@@ -81,10 +83,11 @@ def test_la_foto_no_tapa_los_textos_de_la_ficha(js):
 def test_si_se_cierra_viendo_otra_foto_no_se_ven_las_dos(js):
     """La nueva va encima de la anterior: con otra proporción, la de debajo asomaba."""
     assert 'foto: piezas["foto-producto"]?.src,' in funcion(js, "marcarPiezas")
-    mover = funcion(js, "moverPiezas")
-    relevo = mover[mover.index("if (tarjeta.foto !== ficha.foto) {"):]
-    assert "`::view-transition-${deFicha}(foto-producto)`, (p, i) => ({ opacity: OPACIDAD_FICHA[i] })" in relevo
-    assert "`::view-transition-${deTarjeta}(foto-producto)`, (p, i) => ({ opacity: OPACIDAD_TARJETA[i] })" in relevo
+    mover = funcion(js, "moverCaja")
+    assert "const mismaFoto = tarjeta.foto === ficha.foto;" in mover
+    assert "if (mismaFoto && extremo === tarjeta) continue;" in mover
+    assert "opacidad.map((valor) => Number(mismaFoto || valor > 0))" in mover
+    assert "foto.replaceChildren(imagen)" in mover and "reserva.replaceWith(imagen)" in mover
 
 
 def test_no_se_ve_otra_copia_de_la_tarjeta(js, css):
@@ -93,32 +96,34 @@ def test_no_se_ve_otra_copia_de_la_tarjeta(js, css):
     assert 'tarjeta.dataset.enFicha = "";' in funcion(js, "mostrarDetalle")
     cerrar = funcion(js, "ocultarDetalle")
     assert cerrar.index('tarjeta.dataset.enFicha = "";') < cerrar.index("soltarTarjeta();")
-    assert cerrar.index("soltarTarjeta();") < cerrar.index("if (!animado || !tarjeta) return;")
+    assert cerrar.index("soltarTarjeta();") < cerrar.index("if (!animado) return;")
 
 
 def test_los_controles_van_con_su_contenido_por_encima_de_la_foto(js, css):
-    tarjeta, ficha = funcion(js, "piezasDeTarjeta"), funcion(js, "piezasDeFicha")
-    assert '"tarjeta-boton":' in tarjeta
-    for nombre in ("ficha-anterior", "ficha-siguiente", "ficha-indicador", "ficha-cerrar"):
-        assert f'"{nombre}":' in ficha and f"::view-transition-group({nombre})" in css
-    assert "(enUna ? OPACIDAD_TARJETA : OPACIDAD_FICHA)[i]" in funcion(js, "moverPiezas")
+    mover = funcion(js, "moverCaja")
+    assert "caja.prepend(foto)" in mover and "caja.append(copia)" in mover
+    assert "extremo === tarjeta ? OPACIDAD_TARJETA : OPACIDAD_FICHA" in mover
+    assert "elemento.cloneNode(true)" in funcion(js, "copiaInerte")
+    for control in ("data-agregar", "data-galeria", "galeria-indicador", "data-cerrar-detalle"):
+        assert control in js
+    assert 'e.target.closest("[data-en-viaje]")' in js and "e.stopImmediatePropagation();" in js
 
 
 def test_todas_las_piezas_se_mueven_por_la_misma_via(js, css):
-    """Unas en el compositor y otras en el hilo principal se separaban: la X salía de la caja."""
-    mover = funcion(js, "moverPiezas")
-    assert mover.count("new KeyframeEffect(") == 1 and js.count("pseudoElement,\n") == 1
-    # outline-offset no se puede animar en el compositor y va en todos los cuadros de todas las piezas.
-    assert "return { offset, outlineOffset: `${offset}px`, ...cuadroEn(p, i, offset === 1) };" in mover
+    reproducir = funcion(js, "reproducirViaje")
+    assert reproducir.index("animacion.pause()") < reproducir.index("requestAnimationFrame(")
+    assert "for (const animacion of animaciones) animacion.startTime = ahora;" in reproducir
+    assert "Promise.all(animaciones.map((a) => a.finished))" in reproducir
+    assert "cuadro.offset = 1 - cuadro.offset" in funcion(js, "moverCaja")
 
 
 def test_cada_cuadro_cuesta_poco(js, css):
-    """Con la CPU frenada, animate() recalculaba los estilos por cada pieza y las imágenes heredaban de su grupo."""
-    mover = funcion(js, "moverPiezas")
-    assert ".animate(" not in mover
-    assert mover.index("new Animation(efecto)") < mover.index("movimiento.play()")
-    assert ("::view-transition-group(*), ::view-transition-image-pair(*), ::view-transition-old(*), "
-            "::view-transition-new(*) { animation: none; }") in css
+    mover = funcion(js, "moverCaja")
+    assert "requestAnimationFrame" not in mover and "getBoundingClientRect" not in mover
+    assert "outlineOffset" not in mover and "::view-transition" not in css
+    assert "offset: p, opacity, transform:" in mover
+    assert "nodo.style.width" in mover and "nodo.style.height" in mover
+    assert "transform-origin: top left;" in css
 
 
 def test_la_ficha_se_prepara_con_el_primer_catalogo(js):
@@ -129,25 +134,42 @@ def test_la_ficha_se_prepara_con_el_primer_catalogo(js):
     assert "if (fichaPreparada || productoEnDetalle" in preparar and "productoEnDetalle = null;" in preparar
 
 
+def test_el_filtro_espera_al_viaje_y_conserva_la_tarjeta_oculta(js):
+    pintar = funcion(js, "renderCatalogo")
+    assert pintar.index("movimientoCaja.actualizarCatalogo = true") < pintar.index('.innerHTML =')
+    assert 'tarjeta.dataset.enFicha = "";' in pintar
+    viaje = funcion(js, "reproducirViaje")
+    assert viaje.index("movimientoCaja = null;") < viaje.index("if (viaje.actualizarCatalogo) renderCatalogo();")
+
+
+def test_la_barra_compensa_el_desplazamiento_de_la_copia(js, css):
+    mover = funcion(js, "moverCaja")
+    assert mover.index("panel.scrollTop = ficha.desplazamiento") < mover.index('`${panel.scrollTop}px`')
+    assert "bottom: calc(-3px - var(--desplazamiento-ficha, 0px))" in css
+
+
 def test_al_terminar_no_quedan_nombres_ni_movimientos(js):
     """Un movimiento sin cancelar se sumaba al de la siguiente transición."""
-    terminar = funcion(js, "terminarTransicion")
-    assert "movimiento.cancel();" in terminar and "quitarNombres();" in terminar
+    assert "movimientoCaja?.cancel();" in funcion(js, "terminarTransicion")
+    reproducir = funcion(js, "reproducirViaje")
+    assert "if (movimientoCaja !== viaje) return;" in reproducir
+    assert "cancelAnimationFrame(inicio);" in reproducir and "animacion.cancel();" in reproducir
+    assert "movimientoCaja = null;" in reproducir
+    for limpieza in ("caja.remove();", "velo.remove();", "delete elemento.dataset.enViaje;"):
+        assert limpieza in funcion(js, "moverCaja")
+    assert "viewTransitionName" not in js
 
 
 def test_dura_entre_200_y_300_ms(js, css):
-    inicio = css.index("::view-transition-group(*)")
-    bloque = css[inicio:css.index("/* Confirmación de la eliminación", inicio)]
-    duraciones = [int(ms) for ms in re.findall(r"(\d+)ms", bloque)]
-    assert duraciones and all(200 <= ms <= 300 for ms in duraciones)
-    # El navegador tarda algo más de lo nominal: con 280 ms pasaba de 300.
-    nominal = int(re.search(r"const DURACION_MS = (\d+);", js).group(1))
-    assert 200 <= nominal <= 250 and max(duraciones) <= nominal
+    assert "const APERTURA_MS = 300;" in js and "const CIERRE_MS = 200;" in js
+    assert 'const CURVA = "cubic-bezier(0.05, 0.7, 0.1, 1)";' in js
+    assert "duration: fichaAbierta ? APERTURA_MS : CIERRE_MS, easing: CURVA" in funcion(js, "reproducirViaje")
+    assert "::view-transition" not in css
 
 
 def test_sin_soporte_con_menos_movimiento_o_entrada_directa_no_se_anima(js):
     puede = funcion(js, "puedeAnimar")
-    assert "document.startViewTransition" in puede
+    assert "Element.prototype.animate" in puede
     assert "(prefers-reduced-motion: reduce)" in puede
     assert '&& $("carrito").classList.contains("translate-x-full");' in puede
     assert "if (!animar || !puedeAnimar()) {\n    cambiar(false);" in funcion(js, "conTransicion")
@@ -155,26 +177,19 @@ def test_sin_soporte_con_menos_movimiento_o_entrada_directa_no_se_anima(js):
 
 
 def test_si_vence_la_captura_se_mueve_la_caja_al_abrir_y_al_cerrar(js):
-    transicion = funcion(js, "conTransicion")
-    assert "let vencido = false;" in transicion
-    assert "return cambiar(true, vencido);" in transicion
-    assert "vencido = true;\n    aplicar();\n    actual.skipTransition();" in transicion
+    # Una captura lenta o cancelada no debe participar en ningún extremo.
+    assert "startViewTransition" not in js and "skipTransition" not in js
     for nombre in ("mostrarDetalle", "ocultarDetalle"):
-        assert "if (vencido) return moverPiezas(desde, hasta, true);" in funcion(js, nombre)
-    assert "if (sinCaptura) return moverCaja(hasta.elemento" in funcion(js, "moverPiezas")
-    mover = funcion(js, "moverCaja")
-    assert mover.index("if (!puedeAnimar()) return;") < mover.index("nodo.animate(")
-    assert "sitio.width / origen.width" in mover
-    assert "duration: DURACION_MS" in mover
-    assert "movimientoCaja?.cancel();" in funcion(js, "terminarTransicion")
+        assert "moverPiezas(desde, hasta);" in funcion(js, nombre)
+    assert "moverCaja(hasta.elemento" in funcion(js, "moverPiezas")
+    assert "reproducirViaje(piezas," in funcion(js, "moverCaja")
 
 
 def test_el_toque_no_espera_a_la_animacion_ni_a_la_respuesta(js):
-    limite = int(re.search(r"const LIMITE_TRANSICION_MS = (\d+);", js).group(1))
-    assert limite < 100
     transicion = funcion(js, "conTransicion")
-    assert "aplicar();\n    actual.skipTransition();\n  }, LIMITE_TRANSICION_MS);" in transicion
-    assert "actual.ready.catch(" in transicion  # saltarla no deja un error en consola
+    assert "medir();\n  cambiar(true);" in transicion
+    for espera in ("setTimeout", "await ", ".ready", "requestAnimationFrame"):
+        assert espera not in transicion
     abrir = funcion(js, "abrirDetalle")
     assert abrir.index("mostrarDetalle(animar);") < abrir.index("await api(")
     assert abrir.index("history.pushState") < abrir.index("await api(")
@@ -184,7 +199,7 @@ def test_un_segundo_toque_o_atras_no_deja_la_ficha_a_medias(js):
     assert "if (desdeCatalogo && fichaAbierta) return;" in funcion(js, "abrirDetalle")
     assert "if (!volviendo) history.back();" in funcion(js, "cerrarDetalle")
     assert "terminarTransicion();" in funcion(js, "ocultarDetalle")
-    assert "cambioPendiente?.();" in funcion(js, "terminarTransicion")
+    assert "movimientoCaja?.cancel();" in funcion(js, "terminarTransicion")
     # La ficha cuenta como abierta desde que se pide, antes de que la transición toque el DOM.
     abrir = funcion(js, "mostrarDetalle")
     assert abrir.index("fichaAbierta = true;") < abrir.index("conTransicion(")

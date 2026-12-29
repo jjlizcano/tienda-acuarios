@@ -512,40 +512,14 @@
     .ficha-stock { margin-top: 0; }
   }
 
-  /* De la tarjeta a la ficha (RF-30): la tarjeta (ficha-caja) crece hasta ser la ficha y su foto va de un
-     sitio al otro; los textos y botones de una se desvanecen y los de la otra aparecen ya en su sitio.
-     Mientras dura, la página no recibe clics: máximo 300 ms. */
-  /* El movimiento lo pone moverPiezas; solo se funde el fondo. "none" entero, y no solo el nombre: sin
-     lo que cada imagen hereda de su grupo, cada cuadro cuesta la mitad de calcular. La foto nueva va
-     encima de la anterior: suele ser la misma, y si no, moverPiezas las releva. */
-  ::view-transition-group(*), ::view-transition-image-pair(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none; }
-  ::view-transition-old(root), ::view-transition-new(root) { animation: revert; animation-duration: 200ms; animation-fill-mode: both; }
-  ::view-transition-group(foto-fondo), ::view-transition-group(foto-producto) { z-index: 1; }
-  ::view-transition-group(tarjeta-boton), ::view-transition-group(ficha-anterior), ::view-transition-group(ficha-siguiente),
-  ::view-transition-group(ficha-indicador), ::view-transition-group(ficha-cerrar), ::view-transition-group(aviso) { z-index: 2; }
-
-  /* La caja la pinta la transición, sin estirar borde ni esquinas, y recorta los dos contenidos. */
-  ::view-transition-group(ficha-caja) { border-radius: var(--radio-lg); box-shadow: var(--sombra-flotante); }
-  ::view-transition-image-pair(ficha-caja) {
-    overflow: hidden;
-    border-radius: inherit;
-    background: var(--color-superficie);
-    outline: var(--borde);
-    outline-offset: -1px;
-  }
-  /* Cada contenido, a lo ancho y pegado arriba, sin deformarse. Su opacidad también la pone moverPiezas. */
-  ::view-transition-old(ficha-caja), ::view-transition-new(ficha-caja) {
-    inset: 0 auto auto 0;
-    width: 100%;
-    height: auto;
-    clip-path: inset(2px round var(--radio-lg)); /* sin su borde ni su sombra, que se verían dentro de la caja */
-  }
-
-  [data-ficha] #toast:not(.opacity-0) { view-transition-name: aviso; }
-
+  /* RF-30. Una sola caja recorta la foto y los contenidos durante el viaje. */
+  #detalle:has([data-en-viaje]) { background: transparent; }
+  [data-velo-viaje] { position: fixed; inset: 0; pointer-events: none; z-index: 45; }
   .tarjeta[data-en-ficha] { visibility: hidden; } /* su sitio queda vacío mientras es la ficha */
   [data-en-viaje] { opacity: 0; } /* conserva el foco en el destino real */
   [data-viaje-ficha] {
+    inset: 0 auto auto 0;
+    transform-origin: top left;
     position: fixed;
     z-index: 46;
     overflow: hidden;
@@ -564,6 +538,15 @@
     background: transparent;
     box-shadow: none;
     border-color: transparent;
+  }
+
+  @media (max-width: 639px) {
+    /* El borde inferior de la copia no debe dejar asomar texto bajo la barra. */
+    [data-viaje-ficha] > .panel-detalle { border-color: var(--color-superficie); }
+    [data-viaje-ficha] .barra-compra {
+      bottom: calc(-3px - var(--desplazamiento-ficha, 0px));
+      padding-bottom: calc(3px + max(var(--esp-3), env(safe-area-inset-bottom)));
+    }
   }
 
   /* Confirmación de la eliminación definitiva (RF-20). */
