@@ -62,9 +62,10 @@ Estas reglas no son sugerencias. Si una tarea parece exigir romper alguna, deten
 
 ### Git y flujo de trabajo
 
-- **Nunca hagas commit en `main`.** Cada tarea vive en su propia rama (y, si trabajas en paralelo, en su propio worktree de Orca). Los PR van hacia `main`. `main` está protegida por un Branch Ruleset: solo se cambia por PR y con el check `Tests` en verde.
+- **Nunca hagas commit en `main`.** Usa una rama por tarea autónoma y un worktree propio si trabajas en paralelo. En un encargo coordinado, todas las subtareas comparten una rama, un worktree persistente, un único escritor y como máximo un PR. Ejecútalas en orden, sin fusiones intermedias. Los PR van hacia `main`. Su protección exige PR y el check `Tests` en verde.
 - **No uses `git stash` a secas.** El stash es compartido entre todos los worktrees del repo. Para apartar trabajo, haz un commit `wip:` en la rama.
 - **Haz commit, push y PR solo cuando te lo pidan. Nunca fusiones un PR:** el merge lo hace una persona tras la revisión.
+- **Corrige un PR abierto en ese mismo PR.** Añade un commit a su rama sin reescribir el historial. Abre otro PR solo para trabajo nuevo o para corregir algo ya integrado en `main`. Si otra rama parte de la de ese PR, avisa antes de cambiarla.
 - **Mensajes de commit** con prefijo convencional: `feat:`, `fix:`, `chore:`, `docs:`, `test:`, `refactor:`.
 - **El cuerpo del PR cita los `RF-<n>`** de `docs/REQUERIMIENTOS.md` que implementa o modifica.
 - **Antes de commitear,** revisa `git status --short` y `git diff --staged` para confirmar que no se cuela `.env`, ninguna BD ni archivos ajenos a la tarea.
